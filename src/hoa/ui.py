@@ -16,6 +16,7 @@ st.set_page_config(page_title="Тихий двор · ТСЖ", page_icon="🏡",
 st.markdown(
     """<style>
 .stApp {background:#f5f7fa;color:#1c2c3c}
+[data-testid="stToolbar"] {display:none}
 [data-testid="stSidebar"] {background:#ffffff;border-right:1px solid #e3e9ef}
 .block-container {padding-top:2rem;max-width:1320px}
 h1,h2,h3 {letter-spacing:-.035em;color:#122b40}
