@@ -15,11 +15,13 @@ from itsdangerous import BadSignature, SignatureExpired, URLSafeTimedSerializer
 from pydantic import BaseModel, Field
 
 from hoa.agent import execute_run
-from hoa.config import Settings
+from hoa.config import Settings, env
 from hoa.domain import Domain
 from hoa.importer import import_dataset
+from hoa.presentation import catalog
 from hoa.search import Search
 from hoa.store import Store, uid, verify_password
+from hoa.workflow import Workflow
 
 
 class Login(BaseModel):
@@ -40,15 +42,45 @@ class Question(BaseModel):
 class Notice(BaseModel):
     text: str = Field(min_length=10, max_length=2000)
     nonce: str = Field(min_length=8, max_length=80)
+    zone_id: str = "all"
 
 
 class Decision(BaseModel):
     approve: bool
+    reason: str = Field(default="", max_length=2000)
+    due_date: str | None = None
+    work_spec: dict | None = None
 
 
-def create_app(settings: Settings | None = None, search_override=None, run_executor=execute_run) -> FastAPI:
+class DemoLogin(BaseModel):
+    role: Literal["manager", "resident"]
+
+
+class SearchQuery(BaseModel):
+    text: str = Field(min_length=2, max_length=400)
+
+
+class WorkDetails(BaseModel):
+    skill: Literal["electrician", "plumber"]
+    duration: int = Field(ge=1, le=8)
+    zone_id: str = "all"
+
+
+class WorkStatus(BaseModel):
+    status: Literal["in_progress", "completed"]
+    note: str = Field(default="", max_length=3000)
+
+
+def create_app(
+    settings: Settings | None = None,
+    search_override=None,
+    run_executor=execute_run,
+    *,
+    automatic_dispatch=False,
+) -> FastAPI:
     cfg = settings or Settings()
     store = Store(cfg.db)
+    flow = Workflow(store)
     state = {"ready": False, "index_error": None, "worker_seen": 0.0}
     jobs = set()
     search = search_override or Search(cfg, store)
@@ -61,6 +93,7 @@ def create_app(settings: Settings | None = None, search_override=None, run_execu
         store.init()
         store.bootstrap_users()
         await asyncio.to_thread(import_dataset, store, cfg.dataset)
+        await asyncio.to_thread(flow.reconcile)
         sessions = DatabaseSessionService(
             db_url="sqlite+aiosqlite:///" + str((cfg.runtime / "adk.sqlite").resolve()).replace("\\", "/")
         )
@@ -73,12 +106,20 @@ def create_app(settings: Settings | None = None, search_override=None, run_execu
             except Exception as exc:
                 state["index_error"] = type(exc).__name__
 
+        async def dispatch():
+            while True:
+                await dispatch_once()
+                await asyncio.sleep(1)
+
         indexing = asyncio.create_task(index())
+        dispatcher = asyncio.create_task(dispatch()) if automatic_dispatch else None
         yield
         indexing.cancel()
+        if dispatcher:
+            dispatcher.cancel()
         for task in jobs.copy():
             task.cancel()
-        await asyncio.gather(indexing, *jobs, return_exceptions=True)
+        await asyncio.gather(indexing, *([dispatcher] if dispatcher else []), *jobs, return_exceptions=True)
         await sessions.close()
         if hasattr(search, "client"):
             search.client.close()
@@ -131,6 +172,19 @@ def create_app(settings: Settings | None = None, search_override=None, run_execu
     @app.get("/health")
     def health():
         return {**state, "worker_online": time.time() - state["worker_seen"] < 15}
+
+    @app.get("/public-config")
+    def public_config():
+        return {"demo_login": env("DEMO_MODE", "false").lower() == "true"}
+
+    @app.post("/auth/demo")
+    def demo(body: DemoLogin):
+        if not public_config()["demo_login"]:
+            raise HTTPException(404, "Быстрый вход отключён")
+        user = store.one("SELECT id,role,house FROM users WHERE id=?", (body.role,))
+        if not user:
+            raise HTTPException(503, "Сервис ещё запускается")
+        return {"token": signing.dumps({"sub": user["id"]}), "user": user}
 
     @app.post("/auth/login")
     async def login(body: Login, request: Request):
@@ -190,6 +244,14 @@ def create_app(settings: Settings | None = None, search_override=None, run_execu
     def get_run(id: str, user=Depends(current)):
         return own_run(id, user)
 
+    @app.get("/runs/{id}/trace")
+    def trace(id: str, user=Depends(current)):
+        own_run(id, user)
+        return [
+            {"type": r["type"], "data": json.loads(r["data"])}
+            for r in store.all("SELECT type,data FROM events WHERE run=? ORDER BY id", (id,))
+        ]
+
     @app.get("/runs/{id}/events")
     async def events(
         id: str,
@@ -242,7 +304,11 @@ def create_app(settings: Settings | None = None, search_override=None, run_execu
                 "INSERT INTO sessions VALUES(?,?,?,?)", (session, user["id"], "Обращение жильца", time.time())
             )
         try:
-            return {"id": store.enqueue(user["id"], session, body.text, body.nonce, mode="notice")}
+            if body.zone_id not in {"all"} | {z["id"] for z in store.records(user["house"], "zone")}:
+                raise ValueError("Подъезд не найден")
+            id = store.enqueue(user["id"], session, body.text, body.nonce, mode="notice")
+            flow.create_case(user["house"], user["id"], id, body.text, body.zone_id)
+            return {"id": id}
         except ValueError as exc:
             raise HTTPException(429, str(exc)) from None
 
@@ -270,6 +336,7 @@ def create_app(settings: Settings | None = None, search_override=None, run_execu
             )["n"],
             "incidents": domain.incidents(),
             "system": state,
+            "obligations": flow.obligations(user["house"]),
         }
 
     @app.get("/records/{kind}")
@@ -285,6 +352,78 @@ def create_app(settings: Settings | None = None, search_override=None, run_execu
             json.loads(r["payload"])
             for r in store.all("SELECT payload FROM documents WHERE house=? ORDER BY id", (user["house"],))
         ]
+
+    @app.get("/catalog")
+    def names(user=Depends(current)):
+        names = catalog(store, user["house"])
+        if user["role"] == "manager":
+            return names
+        allowed = {z["id"] for z in store.records(user["house"], "zone")}
+        for i in store.records(user["house"], "incident"):
+            allowed.update({i["id"], i["source_id"]})
+        return {k: v for k, v in names.items() if k in allowed}
+
+    @app.post("/documents/search")
+    async def semantic_search(body: SearchQuery, user=Depends(manager)):
+        if not state["ready"]:
+            raise HTTPException(503, "Поиск ещё подготавливается")
+        return await asyncio.to_thread(search.query, user["house"], body.text, 8)
+
+    @app.get("/cases")
+    def cases(user=Depends(current)):
+        return flow.cases(user["house"], None if user["role"] == "manager" else user["id"])
+
+    @app.get("/notifications")
+    def notifications(user=Depends(current)):
+        return flow.notifications(user["house"], user["id"])
+
+    @app.post("/cases/{id}/prepare-ticket")
+    def prepare_case(id: str, user=Depends(manager)):
+        try:
+            return flow.prepare_case(id, user["house"], user["id"])
+        except KeyError:
+            raise HTTPException(404, "Обращение не найдено") from None
+        except ValueError as e:
+            raise HTTPException(409, str(e)) from None
+
+    @app.get("/calendar")
+    def calendar(user=Depends(manager)):
+        return flow.calendar(user["house"])
+
+    @app.get("/obligations")
+    def obligations(user=Depends(manager)):
+        return flow.obligations(user["house"])
+
+    @app.post("/drafts/{id}/reopen")
+    def reopen(id: str, user=Depends(manager)):
+        try:
+            return flow.reopen(id, user["house"])
+        except KeyError:
+            raise HTTPException(404, "Документ не найден") from None
+        except ValueError as e:
+            raise HTTPException(409, str(e)) from None
+
+    @app.get("/work-orders")
+    def work_orders(user=Depends(manager)):
+        return flow.work_orders(user["house"])
+
+    @app.post("/work-orders/{id}/details")
+    def work_details(id: str, body: WorkDetails, user=Depends(manager)):
+        try:
+            return flow.specify_work(id, user["house"], body.model_dump())
+        except KeyError:
+            raise HTTPException(404, "Работа не найдена") from None
+        except ValueError as e:
+            raise HTTPException(409, str(e)) from None
+
+    @app.post("/work-orders/{id}/status")
+    def work_status(id: str, body: WorkStatus, user=Depends(manager)):
+        try:
+            return flow.advance(id, user["house"], user["id"], body.status, body.note)
+        except KeyError:
+            raise HTTPException(404, "Работа не найдена") from None
+        except ValueError as e:
+            raise HTTPException(409, str(e)) from None
 
     @app.get("/documents/{id}/download")
     def download(id: str, user=Depends(manager)):
@@ -309,9 +448,19 @@ def create_app(settings: Settings | None = None, search_override=None, run_execu
     @app.post("/drafts/{id}/decision")
     def confirm(id: str, body: Decision, user=Depends(manager)):
         try:
-            return store.decide(id, user["house"], user["id"], body.approve)
+            return flow.decide(
+                id,
+                user["house"],
+                user["id"],
+                body.approve,
+                reason=body.reason,
+                due_date=body.due_date,
+                work_spec=body.work_spec,
+            )
         except KeyError:
             raise HTTPException(404, "Черновик не найден") from None
+        except ValueError as e:
+            raise HTTPException(409, str(e)) from None
 
     @app.get("/publications")
     def publications(user=Depends(current)):
@@ -332,8 +481,7 @@ def create_app(settings: Settings | None = None, search_override=None, run_execu
             for r in store.all("SELECT * FROM tickets WHERE house=?", (user["house"],))
         ]
 
-    @app.post("/internal/tick", dependencies=[Depends(worker)])
-    async def tick():
+    async def dispatch_once():
         state["worker_seen"] = time.time()
         if not state["ready"] or len(jobs) >= 4:
             return {"started": None}
@@ -344,7 +492,11 @@ def create_app(settings: Settings | None = None, search_override=None, run_execu
             task.add_done_callback(jobs.discard)
         return {"started": run["id"] if run else None}
 
+    @app.post("/internal/tick", dependencies=[Depends(worker)])
+    async def tick():
+        return await dispatch_once()
+
     return app
 
 
-app = create_app()
+app = create_app(automatic_dispatch=True)

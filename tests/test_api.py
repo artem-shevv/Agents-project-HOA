@@ -6,6 +6,7 @@ from fastapi.testclient import TestClient
 
 from hoa.api import create_app
 from hoa.config import Settings
+from hoa.domain import Domain
 from hoa.store import hash_password, uid
 
 
@@ -143,3 +144,72 @@ def test_queue_serializes_same_session_and_stale_runs_fail(client):
         db.execute("UPDATE runs SET lease=0 WHERE id=?", (ids[0],))
     assert store.claim()["id"] == ids[1]
     assert store.one("SELECT status FROM runs WHERE id=?", (ids[0],))["status"] == "failed"
+
+
+def test_demo_buttons_only_when_enabled_and_keep_role_permissions(client, monkeypatch):
+    http, _ = client
+    monkeypatch.setenv("DEMO_MODE", "false")
+    assert http.post("/auth/demo", json={"role": "manager"}).status_code == 404
+    monkeypatch.setenv("DEMO_MODE", "true")
+    result = http.post("/auth/demo", json={"role": "resident"})
+    assert result.status_code == 200
+    headers = {"Authorization": "Bearer " + result.json()["token"]}
+    assert http.get("/calendar", headers=headers).status_code == 403
+    assert any("вод" in n["title"].lower() for n in http.get("/notifications", headers=headers).json())
+
+
+def test_http_end_to_end_case_work_and_resident_calendar_updates(client):
+    http, store = client
+    resident = auth(http, "resident")
+    manager = auth(http)
+    response = http.post(
+        "/notices",
+        headers=resident,
+        json={"text": "В подвале второго подъезда не гаснет свет", "zone_id": "Z2", "nonce": uid()},
+    )
+    assert response.status_code == 202
+    case = http.get("/cases", headers=resident).json()[0]
+    assert http.get("/cases", headers=auth(http, "resident2")).json() == []
+    draft = http.post(f"/cases/{case['id']}/prepare-ticket", headers=manager).json()["id"]
+    assert http.post(f"/drafts/{draft}/decision", headers=resident, json={"approve": True}).status_code == 403
+    assert (
+        http.post(
+            f"/drafts/{draft}/decision",
+            headers=manager,
+            json={"approve": True, "work_spec": {"skill": "electrician", "duration": 1, "zone_id": "Z2"}},
+        ).status_code
+        == 200
+    )
+    plan = Domain(store, "H1").schedule()
+    scheduled = store.draft(
+        "H1",
+        "manager",
+        "schedule-http",
+        "schedule",
+        {"title": "График заявок", "body": "График", "validated_plan": plan},
+    )
+    assert (
+        http.post(f"/drafts/{scheduled['id']}/decision", headers=manager, json={"approve": True}).status_code
+        == 200
+    )
+    case = http.get("/cases", headers=resident).json()[0]
+    assert case["status"] == "scheduled" and case["work"]["crew_name"]
+    assert any("назначен" in n["title"].lower() for n in http.get("/notifications", headers=resident).json())
+    work = case["work"]["id"]
+    assert (
+        http.post(f"/work-orders/{work}/status", headers=resident, json={"status": "in_progress"}).status_code
+        == 403
+    )
+    assert (
+        http.post(f"/work-orders/{work}/status", headers=manager, json={"status": "in_progress"}).status_code
+        == 200
+    )
+    assert (
+        http.post(
+            f"/work-orders/{work}/status",
+            headers=manager,
+            json={"status": "completed", "note": "Таймер проверен, неисправность устранена"},
+        ).status_code
+        == 200
+    )
+    assert http.get("/cases", headers=resident).json()[0]["status"] == "completed"

@@ -16,7 +16,9 @@ from docx import Document
 from faker import Faker
 from openpyxl import Workbook
 
-LABEL = "УЧЕБНЫЕ СИНТЕТИЧЕСКИЕ ДАННЫЕ. Не настоящий правовой акт."
+from hoa.presentation import DOC_NAMES, clean, presentation_records, readable, record_text
+
+LABEL = ""
 
 
 def encoded(value) -> bytes:
@@ -45,7 +47,7 @@ def stable_zip(data: bytes) -> bytes:
 def generate(seed: int, as_of: date, output: Path) -> Path:
     rng, fake = random.Random(seed), Faker("ru_RU")
     fake.seed_instance(seed)
-    version = f"demo-v1-s{seed}-{as_of.isoformat()}"
+    version = f"demo-v2-s{seed}-{as_of.isoformat()}"
     target = output / version
     if target.exists():
         raise FileExistsError(f"Набор уже существует: {target}. Выберите другой каталог или seed.")
@@ -250,9 +252,25 @@ def generate(seed: int, as_of: date, output: Path) -> Path:
         completion_doc=None,
         source_id="D-MINUTES",
     )
+    rows = presentation_records(rows)
+    names = {r["id"]: r.get("title") or r.get("name") or r["id"] for r in rows}
+    names.update(DOC_NAMES)
+    names["_clock"] = as_of.isoformat()
+    for r in rows:
+        if r["kind"] == "quote":
+            names[r["id"]] = names[r["source_id"]] = "Предложение подрядчика «" + r["contractor"] + "»"
     docs = []
 
     def document(id, title, text, *, format="docx", status="published", record_ids=None):
+        title = names.get(id, clean(title))
+        fragments = []
+        for line in text.splitlines():
+            try:
+                item = json.loads(line)
+                fragments.append(record_text(item, names))
+            except ValueError:
+                fragments.append(readable(line, names))
+        text = "\n".join(fragments)
         path = Path("documents") / f"{id}.{format}"
         stamp = datetime.combine(as_of, datetime.min.time())
         bio = io.BytesIO()
@@ -262,7 +280,6 @@ def generate(seed: int, as_of: date, output: Path) -> Path:
             doc.core_properties.modified = stamp
             doc.core_properties.author = "HOA demo generator"
             doc.add_heading(title, 0)
-            doc.add_paragraph(LABEL)
             for line in text.splitlines():
                 doc.add_paragraph(line)
             doc.save(bio)
@@ -271,9 +288,8 @@ def generate(seed: int, as_of: date, output: Path) -> Path:
             wb.properties.created = stamp
             wb.properties.modified = stamp
             ws = wb.active
-            ws.title = "Учебные данные"
+            ws.title = "Данные"
             ws.append([title])
-            ws.append([LABEL])
             for line in text.splitlines():
                 ws.append([line])
             wb.save(bio)
@@ -284,7 +300,7 @@ def generate(seed: int, as_of: date, output: Path) -> Path:
                 id=id,
                 house_id="H1",
                 title=title,
-                text=LABEL + "\n" + text,
+                text=text,
                 file=path.as_posix(),
                 sha256=hashlib.sha256(blob).hexdigest(),
                 status=status,
@@ -321,6 +337,7 @@ def generate(seed: int, as_of: date, output: Path) -> Path:
     data = dict(
         schema_version=1,
         dataset_id=version,
+        presentation_of=f"demo-v1-s{seed}-{as_of.isoformat()}",
         seed=seed,
         as_of=as_of.isoformat(),
         label=LABEL,

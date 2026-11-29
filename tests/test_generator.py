@@ -27,15 +27,16 @@ def test_public_has_no_oracle_and_all_documents_agree(dataset):
     assert len(result["documents"]) >= 15
     assert not list(dataset.rglob("*oracle*"))
     assert "expected" not in json.dumps(result)
-    assert all("УЧЕБНЫЕ" in d["text"] for d in result["documents"])
+    assert all("УЧЕБНЫЕ" not in d["text"] for d in result["documents"])
+    assert all(not d["text"].lstrip().startswith("{") for d in result["documents"])
     assert len(json.loads((dataset.parent / "private/oracle.json").read_text(encoding="utf-8"))["cases"]) == 7
 
 
 def test_actual_office_documents_can_be_opened(dataset):
     doc = Document(dataset / "documents/D-ACT-NEW.docx")
-    assert "ACT-NEW" in "\n".join(p.text for p in doc.paragraphs)
+    assert "715" in "\n".join(p.text for p in doc.paragraphs)
     wb = load_workbook(dataset / "documents/D-READINGS.xlsx", data_only=True)
-    assert wb.active.max_row == 23
+    assert "1665" in "\n".join(str(c) for row in wb.active.values for c in row if c is not None)
     wb.close()
 
 

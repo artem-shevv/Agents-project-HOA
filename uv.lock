@@ -1100,6 +1100,7 @@ version = "0.1.0"
 source = { editable = "." }
 dependencies = [
     { name = "aiosqlite" },
+    { name = "altair" },
     { name = "faker" },
     { name = "fastapi" },
     { name = "fastembed" },
@@ -1127,6 +1128,7 @@ dev = [
 [package.metadata]
 requires-dist = [
     { name = "aiosqlite", specifier = ">=0.21,<1" },
+    { name = "altair", specifier = ">=6,<7" },
     { name = "faker", specifier = ">=37,<41" },
     { name = "fastapi", specifier = ">=0.115,<1" },
     { name = "fastembed", specifier = ">=0.7,<1" },

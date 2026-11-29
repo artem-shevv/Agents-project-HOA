@@ -87,6 +87,9 @@ class Store:
               entity TEXT NOT NULL, created REAL NOT NULL);
             CREATE TABLE IF NOT EXISTS login_attempts (ip TEXT PRIMARY KEY, count INTEGER, until REAL);
             """)
+        from hoa.workflow import Workflow
+
+        Workflow(self).init()
 
     def bootstrap_users(self):
         with self.connection() as db:
@@ -182,23 +185,15 @@ class Store:
                 "INSERT INTO drafts VALUES(?,?,?,?,?,?,'pending',?)",
                 (id, house, owner, run, kind, dump(payload), time.time()),
             )
+            from hoa.workflow import Workflow
+
+            Workflow(self).attach_draft(
+                db,
+                {"id": id, "house": house, "run": run, "kind": kind, "payload": payload, "status": "pending"},
+            )
         return {"id": id, "status": "pending", "kind": kind, "payload": payload}
 
     def decide(self, id: str, house: str, actor: str, approve: bool) -> dict:
-        with self.connection() as db:
-            db.execute("BEGIN IMMEDIATE")
-            item = db.execute("SELECT * FROM drafts WHERE id=? AND house=?", (id, house)).fetchone()
-            if not item:
-                raise KeyError(id)
-            if item["status"] != "pending":
-                return dict(item)
-            status = "approved" if approve else "rejected"
-            if approve:
-                table = "tickets" if item["kind"] == "ticket" else "publications"
-                db.execute(f"INSERT INTO {table} VALUES(?,?,?,?)", (uid(), house, item["payload"], id))
-            db.execute("UPDATE drafts SET status=? WHERE id=?", (status, id))
-            db.execute(
-                "INSERT INTO audit(actor,action,entity,created) VALUES(?,?,?,?)",
-                (actor, status, id, time.time()),
-            )
-            return {"id": id, "status": status}
+        from hoa.workflow import Workflow
+
+        return Workflow(self).decide(id, house, actor, approve)

@@ -20,6 +20,7 @@ dependencies = [
   "aiosqlite>=0.21,<1",
   "itsdangerous>=2.2,<3",
   "sqlalchemy[asyncio]>=2,<3",
+  "altair>=6,<7",
 ]
 
 [dependency-groups]
@@ -28,7 +29,6 @@ dev = ["pytest>=8,<10", "pytest-asyncio>=1,<2", "ruff>=0.14,<1"]
 [project.scripts]
 hoa-generate = "hoa.generator:main"
 hoa-import = "hoa.importer:main"
-hoa-worker = "hoa.worker:main"
 hoa-check = "hoa.check:main"
 
 [build-system]

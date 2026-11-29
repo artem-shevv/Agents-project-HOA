@@ -84,7 +84,7 @@ class Domain:
         for r in self.rows("regulation"):
             reasons = []
             if not registries.get(r["source_registry"], {}).get("trusted"):
-                reasons.append("источник вне доверенного учебного реестра")
+                reasons.append("источник вне подключённого доверенного реестра")
             if r["status"] not in {"effective", "published"}:
                 reasons.append("проект, не опубликованный акт")
             if r["scope"] != "common_property":
@@ -127,7 +127,7 @@ class Domain:
             "known_quantity_kwh": known_quantity,
             "missing_zones": incomplete,
             "comparison_to_current_date": comparison,
-            "scope": "Только учебные реестры; реальная юридическая подлинность не проверяется",
+            "scope": "Проверка по подключённому реестру документов дома",
             "forecast": "Постоянный объём последнего месяца; неполные зоны исключены, это не весь дом"
             if incomplete
             else "Постоянный объём последнего месяца",
@@ -163,7 +163,17 @@ class Domain:
     def schedule(self, deadline_slot: int = 0) -> dict:
         if not 0 <= deadline_slot <= 168:
             raise ValueError("Срок — от 0 до 168 часовых слотов")
-        jobs, crews = self.rows("job"), self.rows("crew")
+        from hoa.workflow import Workflow
+
+        jobs, crews = Workflow(self.store).jobs(self.house), self.rows("crew")
+        booked = self.store.all("SELECT * FROM assignments WHERE house=?", (self.house,))
+        if not jobs:
+            return {
+                "status": "EMPTY",
+                "schedule": [],
+                "note": "Все известные работы уже назначены",
+                "sources": ["D-CALENDAR"],
+            }
         horizon = max(j["deadline"] for j in jobs)
         model = cp_model.CpModel()
         starts, ends, assignments, intervals = {}, {}, {}, {c["id"]: [] for c in crews}
@@ -199,9 +209,20 @@ class Domain:
             model.add(sum(eligible) == 1)
         for job in jobs:
             for dep in job["depends_on"]:
-                model.add(starts[job["id"]] >= ends[dep])
+                previous = next((r for r in booked if r["job_id"] == dep), None)
+                if dep in ends:
+                    model.add(starts[job["id"]] >= ends[dep])
+                elif previous:
+                    model.add(starts[job["id"]] >= previous["end"])
+                else:
+                    return {
+                        "status": "INFEASIBLE",
+                        "schedule": [],
+                        "note": "Отсутствует предшествующая работа",
+                    }
         for crew in crews:
-            for i, (lo, hi) in enumerate(crew["busy"]):
+            occupied = crew["busy"] + [[r["start"], r["end"]] for r in booked if r["crew"] == crew["id"]]
+            for i, (lo, hi) in enumerate(occupied):
                 intervals[crew["id"]].append(
                     model.new_interval_var(lo, hi - lo, hi, f"busy_{crew['id']}_{i}")
                 )

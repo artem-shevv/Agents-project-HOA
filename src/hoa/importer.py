@@ -11,6 +11,7 @@ from docx import Document
 from openpyxl import load_workbook
 
 from hoa.config import Settings
+from hoa.presentation import presentation_records
 from hoa.store import Store, dump
 
 
@@ -67,6 +68,31 @@ def import_dataset(store: Store, path: Path) -> dict:
         old = db.execute("SELECT value FROM metadata WHERE key='dataset_id'").fetchone()
         if old:
             if json.loads(old["value"]) != data["dataset_id"]:
+                if json.loads(old["value"]) == data.get("presentation_of"):
+                    previous_rows = [
+                        json.loads(r["payload"])
+                        for r in db.execute("SELECT payload FROM records ORDER BY id")
+                    ]
+
+                    def normalize(rows):
+                        return sorted(presentation_records(rows), key=lambda r: r["id"])
+
+                    if normalize(previous_rows) != normalize(data["records"]):
+                        raise ValueError("Миграция оформления не должна менять факты набора")
+                    for row in data["records"]:
+                        db.execute("UPDATE records SET payload=? WHERE id=?", (dump(row), row["id"]))
+                    db.execute("DELETE FROM documents")
+                    for doc in data["documents"]:
+                        db.execute(
+                            "INSERT INTO documents VALUES(?,?,?)", (doc["id"], doc["house_id"], dump(doc))
+                        )
+                    for key, value in [
+                        ("dataset_id", data["dataset_id"]),
+                        ("dataset_sha256", fingerprint),
+                        ("label", ""),
+                    ]:
+                        db.execute("INSERT OR REPLACE INTO metadata VALUES(?,?)", (key, dump(value)))
+                    return data
                 raise ValueError(
                     "БД содержит другой набор. Используйте отдельный runtime/volume для нового набора."
                 )

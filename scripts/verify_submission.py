@@ -17,7 +17,11 @@ def git(*args):
 
 
 def main():
-    paths = [p for p in git("diff", "--cached", "--name-only", "-z").decode().split("\0") if p]
+    paths = [
+        p
+        for p in git("diff", "--cached", "--name-only", "--diff-filter=ACMR", "-z").decode().split("\0")
+        if p
+    ]
     values = dotenv_values(ROOT / ".env")
     secrets = [
         str(v).encode()

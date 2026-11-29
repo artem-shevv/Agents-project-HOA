@@ -3,7 +3,8 @@
 | Часть | Файл |
 |---|---|
 | Запуск одной командой | [start.cmd](../start.cmd) |
-| Четыре сервиса и отдельный generator | [compose.yaml](../compose.yaml) |
+| Генерация одной командой без запуска сайта | [generate.cmd](../generate.cmd) |
+| Три сервиса и отдельные команды генерации/настройки | [compose.yaml](../compose.yaml) |
 | Страницы, формы, чат и SSE-клиент | [ui.py](../src/hoa/ui.py) |
 | HTTP API, роли, доступ, SSE и очередь | [api.py](../src/hoa/api.py) |
 | Агент ADK, инструменты, фильтр темы, черновики | [agent.py](../src/hoa/agent.py) |
@@ -13,7 +14,8 @@
 | Векторы и фильтры доступа | [search.py](../src/hoa/search.py) |
 | Отдельный генератор и закрытый oracle | [generator.py](../src/hoa/generator.py) |
 | Валидация готового набора и импорт | [importer.py](../src/hoa/importer.py) |
-| Диспетчер очереди без доступа к БД | [worker.py](../src/hoa/worker.py) |
+| Жизненный цикл заявок, напоминания, назначения и уведомления | [workflow.py](../src/hoa/workflow.py) |
+| Русские названия полей, объектов и документов | [presentation.py](../src/hoa/presentation.py) |
 | Реальные платные проверки | [check.py](../src/hoa/check.py) |
 | Бесплатные автоматические проверки | [tests/](../tests/) |
 | Готовая публичная выборка | [demo/public/](../demo/public/) |

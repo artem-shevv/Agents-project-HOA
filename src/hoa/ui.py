@@ -1,4 +1,4 @@
-"""Streamlit is an API client: no direct database, Polza key or privileged tools."""
+"""Streamlit portal. Every business transition is validated by the API."""
 
 from __future__ import annotations
 
@@ -6,10 +6,14 @@ import json
 import os
 import time
 import uuid
+from datetime import date, timedelta
 
+import altair as alt
 import httpx
 import pandas as pd
 import streamlit as st
+
+from hoa.presentation import DOC_NAMES, FIELDS, KINDS, STATUS, document_text, readable, value
 
 API = os.getenv("API_URL", "http://localhost:8000")
 st.set_page_config(page_title="Тихий двор · ТСЖ", page_icon="🏡", layout="wide")
@@ -17,38 +21,27 @@ st.markdown(
     """<style>
 .stApp {background:#f5f7fa;color:#1c2c3c}
 [data-testid="stToolbar"] {display:none}
-[data-testid="stSidebar"] {background:#ffffff;border-right:1px solid #e3e9ef}
-.block-container {padding-top:2rem;max-width:1320px}
-h1,h2,h3 {letter-spacing:-.035em;color:#122b40}
-[data-testid="stMetric"] {background:white;border:1px solid #e3e9ef;border-radius:14px;padding:18px}
-[data-testid="stChatMessage"] {background:white;border:1px solid #e3e9ef;border-radius:14px}
-div.stButton>button[kind="primary"],div.stFormSubmitButton>button[kind="primary"] {background:#16766d;border:0}
-.eyebrow {color:#16766d;font-size:12px;letter-spacing:.13em;font-weight:700;text-transform:uppercase}
-.hero {background:#122f43;color:white;border-radius:20px;padding:30px 34px;margin:8px 0 26px}
-.hero h2 {color:white;margin-top:0}.hero p{color:#c8dae5;max-width:740px}
-.tag {display:inline-block;border-radius:30px;background:#e5f3ed;color:#176b55;padding:4px 12px;font-size:12px}
+[data-testid="stSidebar"] {background:white;border-right:1px solid #e3e9ef}
+.block-container {padding-top:2rem;max-width:1380px}
+h1,h2,h3 {letter-spacing:-.03em;color:#122b40}
+[data-testid="stMetric"],[data-testid="stChatMessage"] {background:white;border:1px solid #e3e9ef;border-radius:14px;padding:16px}
 </style>""",
     unsafe_allow_html=True,
 )
 
 
 def api(method, path, body=None, *, raw=False):
-    token = st.session_state.get("token", "")
+    token = st.session_state.get("token")
     try:
-        with httpx.Client(timeout=30) as client:
+        with httpx.Client(timeout=35) as client:
             response = client.request(
-                method, API + path, headers={"Authorization": "Bearer " + token} if token else {}, json=body
+                method, API + path, json=body, headers={"Authorization": "Bearer " + token} if token else {}
             )
-        if response.status_code == 401:
+        if response.status_code == 401 and path not in {"/auth/login", "/auth/demo"}:
             st.session_state.pop("token", None)
-            if path != "/auth/login":
-                st.warning("Войдите снова — срок сессии завершён.")
-                st.stop()
+            st.rerun()
         if not response.is_success:
-            try:
-                detail = response.json().get("detail", "Не удалось выполнить запрос")
-            except ValueError:
-                detail = "Сервис временно недоступен"
+            detail = response.json().get("detail", "Не удалось выполнить запрос")
             st.error(detail if isinstance(detail, str) else "Проверьте введённые данные")
             return None
         return response.content if raw else response.json()
@@ -57,427 +50,697 @@ def api(method, path, body=None, *, raw=False):
         return None
 
 
-def frame(rows, columns=None):
-    if not rows:
-        st.caption("Пока нет записей")
-        return
-    df = pd.DataFrame(rows)
-    if columns:
-        df = df[[c for c in columns if c in df.columns]]
-    st.dataframe(df, hide_index=True, width="stretch")
-
-
-def ask(text):
-    st.session_state["pending_prompt"] = text
-    st.session_state["navigate_to"] = "Помощник"
+def go(page, **state):
+    st.session_state.update(navigate_to=page, **state)
     st.rerun()
 
 
-LABELS = {
-    "get_house_context": "Уточняю дом и учебную дату",
-    "search_documents": "Ищу документы по смыслу",
-    "read_document": "Проверяю первоисточник",
-    "analyze_consumption": "Сравниваю общедомовое потребление",
-    "find_incidents": "Сопоставляю осмотры и отключения",
-    "check_tariffs": "Проверяю реестр, даты и применимость актов",
-    "compare_contractor_quotes": "Сверяю сметы с техническим заданием",
-    "plan_maintenance": "Проверяю график бригад решателем ограничений",
-    "calculate_budget": "Рассчитываю бюджет с обязательными статьями",
-    "check_meeting_decisions": "Сверяю исполнение с подтверждающими актами",
+def ask(text):
+    go("Помощник", pending_prompt=text)
+
+
+def table(rows, columns=None):
+    if not rows:
+        st.caption("Пока нет записей")
+        return
+    keys = columns or [k for k in rows[0] if k not in {"id", "house_id", "kind", "source_id"}]
+    data = [{FIELDS.get(k, k): value(r.get(k), NAMES) for k in keys} for r in rows]
+    st.dataframe(pd.DataFrame(data), hide_index=True, width="stretch")
+
+
+def sources(ids):
+    if ids:
+        st.caption("Основания: " + ", ".join(NAMES.get(s, DOC_NAMES.get(s, "Документ дома")) for s in ids))
+
+
+def download(id, token):
+    with httpx.Client(timeout=30) as client:
+        response = client.get(API + f"/documents/{id}/download", headers={"Authorization": "Bearer " + token})
+        response.raise_for_status()
+        return response.content
+
+
+def plan_view(plan):
+    if plan.get("status"):
+        st.info(STATUS.get(plan["status"], plan["status"]))
+    if "schedule" in plan:
+        table(plan["schedule"], ["title", "crew", "starts_at", "ends_at"])
+        st.caption(
+            "Учитываются квалификация, смены, занятость, поставки и порядок работ. Назначение появится в календаре после утверждения."
+        )
+    if "selected" in plan:
+        a, b, c = st.columns(3)
+        a.metric("Лимит", f"{plan['limit_rub']:,} ₽")
+        b.metric("Расходы", f"{plan['total_rub']:,} ₽")
+        c.metric("Остаток", f"{plan['remaining_rub']:,} ₽")
+        table(plan["selected"], ["title", "cost_rub", "mandatory"])
+        if plan.get("deferred"):
+            st.write("Отложенные расходы")
+            table(plan["deferred"], ["title", "cost_rub"])
+    if plan.get("shortfall_rub"):
+        st.error(
+            f"Обязательных расходов на {plan['mandatory_rub']:,} ₽. Не хватает {plan['shortfall_rub']:,} ₽."
+        )
+    if plan.get("note"):
+        st.caption(readable(plan["note"], NAMES))
+
+
+TOOLS = {
+    "get_house_context": "Проверка данных дома",
+    "search_documents": "Поиск документов по смыслу",
+    "read_document": "Чтение первоисточника",
+    "analyze_consumption": "Сравнение потребления",
+    "find_incidents": "Проверка осмотров и отключений",
+    "check_tariffs": "Проверка применимости тарифов",
+    "compare_contractor_quotes": "Сопоставление смет с техническим заданием",
+    "plan_maintenance": "Подбор бригад и времени работ",
+    "calculate_budget": "Расчёт бюджета",
+    "check_meeting_decisions": "Проверка исполнения решений собрания",
 }
 
 
-def watch(run_id):
-    cursor, final, started, log, usage = 0, "", time.monotonic(), [], []
-    status_box, answer_box, detail_box = st.container(), st.container(), st.container()
-    with status_box, st.status("Запрос в очереди…", expanded=True) as status:
-        progress = st.empty()
+def tool_result(event):
+    tool, result = event["tool"], event["result"]
+    st.markdown("**" + TOOLS.get(tool, "Проверка данных") + "**")
+    if result.get("error"):
+        st.warning(readable(result["error"], NAMES))
+    elif tool in {"plan_maintenance", "calculate_budget"}:
+        plan_view(result)
+    elif tool == "analyze_consumption":
+        table(result["zones"], ["zone", "quantity", "baseline", "change_percent", "data_status"])
+        st.caption(result["method"])
+        st.caption(result["limitation"])
+    elif tool == "compare_contractor_quotes":
+        table(
+            result["quotes"],
+            [
+                "contractor",
+                "labor_rub",
+                "materials_rub",
+                "total_rub",
+                "warranty_months",
+                "days",
+                "eligible",
+                "issues",
+            ],
+        )
+    elif tool == "check_tariffs":
+        st.write("Применимые документы")
+        table(
+            result["applicable"], ["title", "effective_from", "kopecks_per_unit", "estimate_known_zones_rub"]
+        )
+        st.write("Исключённые документы и причины")
+        table(result["excluded"], ["title", "exclusion_reasons"])
+        st.caption(readable(result["forecast"], NAMES))
+    elif tool == "find_incidents":
+        table(result["incidents"], ["title", "zone_id", "status", "evidence"])
+    elif tool == "check_meeting_decisions":
+        table(result["decisions"], ["title", "due", "evidence_status", "completion_doc"])
+    elif tool == "read_document":
+        st.text(document_text(result, NAMES))
+    elif tool == "search_documents":
+        for hit in result.get("results", []):
+            st.write(NAMES.get(hit["source_id"], hit["title"]))
+            st.text(readable(hit["text"], NAMES))
+    elif tool == "get_house_context":
+        st.write("Данные и документы дома загружены. Дата расчёта: " + result["as_of"])
+    sources(event.get("sources", []))
+
+
+def watch(id):
+    cursor, pending_id = 0, 0
+    started = time.monotonic()
+    progress_box, answer_box, detail_box = st.container(), st.container(), st.container()
+    log = []
+    with progress_box, st.status("Обращение в очереди…", expanded=True) as status:
         while time.monotonic() - started < 410:
             try:
-                with httpx.Client(timeout=httpx.Timeout(15, read=20)) as client:
-                    with client.stream(
+                with (
+                    httpx.Client(timeout=httpx.Timeout(15, read=20)) as c,
+                    c.stream(
                         "GET",
-                        API + f"/runs/{run_id}/events",
+                        API + f"/runs/{id}/events",
                         headers={
                             "Authorization": "Bearer " + st.session_state.token,
                             "Last-Event-ID": str(cursor),
                         },
-                    ) as response:
-                        if response.status_code != 200:
-                            st.error("Не удалось открыть ход выполнения. Обновите исследование.")
-                            return
-                        kind, data = "", []
-                        for line in response.iter_lines():
-                            if line.startswith("id: "):
-                                cursor = int(line[4:])
-                            elif line.startswith("event: "):
-                                kind = line[7:]
-                            elif line.startswith("data: "):
-                                data.append(line[6:])
-                            elif line == "" and data:
-                                event = json.loads("\n".join(data))
-                                data = []
-                                elapsed = int(time.monotonic() - started)
-                                if kind in {"status", "model"}:
-                                    progress.caption(f"{event['message']} · {elapsed} с")
-                                elif kind == "tool_start":
-                                    text = LABELS.get(event["tool"], event["tool"])
-                                    status.update(label=text)
-                                    st.write("↳ " + text)
-                                elif kind == "tool_result":
-                                    log.append(event)
-                                    if event.get("sources"):
-                                        progress.caption("Источники: " + ", ".join(event["sources"]))
-                                elif kind == "usage":
-                                    usage.append(event)
-                                elif kind == "draft":
-                                    st.info("Черновик добавлен в очередь согласования правления.")
-                                elif kind == "error":
-                                    status.update(label="Запрос не завершён", state="error")
-                                    st.error(event["message"])
-                                elif kind == "final":
-                                    final = event["text"]
-                                elif kind == "end":
-                                    final = final or event.get("answer", "")
-                                    if event.get("error"):
-                                        st.error(event["error"])
-                                    status.update(
-                                        label="Ответ готов" if final else "Запрос остановлен",
-                                        state="complete" if final else "error",
-                                        expanded=False,
-                                    )
-                                    if final:
-                                        answer_box.markdown(final)
-                                    if usage:
-                                        tokens = sum(
-                                            (u.get("usage") or {}).get("total_tokens", 0) for u in usage
-                                        )
-                                        cost = sum(
-                                            float((u.get("usage") or {}).get("cost_rub", 0) or 0)
-                                            for u in usage
-                                        )
-                                        answer_box.caption(
-                                            f"Polza · DeepSeek V4 Flash · streamlake/fp8 · {tokens:,} токенов"
-                                            + (f" · {cost:.4f} ₽" if cost else "")
-                                        )
-                                    if log:
-                                        with detail_box.expander(
-                                            "Проверенные данные и результаты инструментов"
-                                        ):
-                                            for item in log:
-                                                st.caption(LABELS.get(item["tool"], item["tool"]))
-                                                st.json(item["result"], expanded=False)
-                                    return
-                time.sleep(0.4)
+                    ) as response,
+                ):
+                    if response.status_code != 200:
+                        st.error("Не удалось получить ход проверки. Обновите страницу.")
+                        return
+                    kind = ""
+                    for line in response.iter_lines():
+                        if line.startswith("id: "):
+                            pending_id = int(line[4:])
+                        elif line.startswith("event: "):
+                            kind = line[7:]
+                        elif line.startswith("data: "):
+                            data = json.loads(line[6:])
+                            cursor = pending_id
+                            if kind == "tool_start":
+                                label = TOOLS.get(data["tool"], "Проверка данных")
+                                status.update(label=label)
+                                st.write("✓ " + label)
+                            elif kind == "tool_result":
+                                log.append(data)
+                            elif kind == "draft":
+                                st.info("Документ готов к проверке менеджером в разделе «Согласование».")
+                            elif kind == "end":
+                                done = data["status"] in {"done", "refused"}
+                                status.update(
+                                    label="Проверка завершена" if done else "Нужна повторная проверка",
+                                    state="complete" if done else "error",
+                                    expanded=False,
+                                )
+                                if data.get("answer"):
+                                    answer_box.markdown(readable(data["answer"], NAMES))
+                                if data.get("error"):
+                                    answer_box.error(data["error"])
+                                if log:
+                                    with detail_box.expander("Что проверено и на чём основан ответ"):
+                                        for event in log:
+                                            tool_result(event)
+                                return
             except (httpx.HTTPError, ValueError):
-                progress.caption("Восстанавливаю соединение с сохранённого шага…")
+                status.update(label="Восстанавливаю соединение с сохранённого шага…")
                 time.sleep(1)
-        status.update(label="Обработка продолжается", state="error")
-        st.info("Запрос сохранён. Обновите исследование, чтобы проверить результат.")
+        status.update(label="Обработка продолжается. Можно обновить страницу.", state="error")
 
 
-def login_page():
-    left, right = st.columns([1.2, 1])
-    with left:
-        st.markdown('<div class="eyebrow">Рабочая станция правления</div>', unsafe_allow_html=True)
-        st.title("Тихий двор")
-        st.markdown("### Дом под управлением.\nРешения — с проверенными основаниями.")
-        st.write(
-            "Ассистент связывает показания, документы, ремонтные работы и решения собрания. Каждый важный вывод можно проверить по источнику."
-        )
-        st.caption("Учебный стенд ТСЖ · Все организации, документы и показания синтетические")
-    with right:
-        with st.container(border=True):
-            st.subheader("Вход в личный кабинет")
-            with st.form("login"):
-                name = st.text_input("Пользователь", placeholder="manager или resident")
-                password = st.text_input("Пароль", type="password")
-                submitted = st.form_submit_button("Войти", type="primary", width="stretch")
-            st.caption("Правление: исследования и согласование. Житель: обращение и ответ по своему дому.")
-            if submitted:
-                result = api("POST", "/auth/login", {"username": name, "password": password})
+def login():
+    st.title("🏡 Тихий двор")
+    st.write("Помощник по управлению домом: обращения, документы, расходы и ремонтные бригады.")
+    config = api("GET", "/public-config") or {}
+    if config.get("demo_login"):
+        st.subheader("Посмотреть возможности")
+        a, b = st.columns(2)
+        for column, role, title, description in [
+            (a, "resident", "Войти как житель", "Отправить обращение, увидеть его этапы и уведомления дома"),
+            (
+                b,
+                "manager",
+                "Войти как менеджер",
+                "Проверить документы, согласовать бюджет и назначить бригады",
+            ),
+        ]:
+            with column, st.container(border=True):
+                st.write(description)
+                if st.button(title, type="primary", width="stretch"):
+                    result = api("POST", "/auth/demo", {"role": role})
+                    if result:
+                        st.session_state.update(token=result["token"], user=result["user"])
+                        st.rerun()
+    with st.expander("Вход по логину и паролю"):
+        with st.form("login"):
+            username = st.text_input("Пользователь")
+            password = st.text_input("Пароль", type="password")
+            if st.form_submit_button("Войти"):
+                result = api("POST", "/auth/login", {"username": username, "password": password})
                 if result:
                     st.session_state.update(token=result["token"], user=result["user"])
                     st.rerun()
 
 
-if "token" not in st.session_state:
-    login_page()
-    st.stop()
+def reminders(items):
+    if not items:
+        st.success("Нет документов, ожидающих решения.")
+    for item in items:
+        with st.container(border=True):
+            st.markdown("**" + readable(item["title"], NAMES) + "**")
+            st.write(f"До {value(item['due_date'])} · {STATUS.get(item['status'], item['status'])}")
+            if item["reason"]:
+                st.write("Причина возврата: " + item["reason"])
+            a, b = st.columns(2)
+            if item["status"] == "needs_schedule":
+                if item.get("needs_details"):
+                    if a.button("Указать специалиста и длительность", key="details-" + item["id"]):
+                        go("График бригад")
+                elif a.button("Подобрать бригаду и время", key="plan-" + item["id"]):
+                    ask(
+                        "Составь график всех неназначенных работ, включая одобренные заявки жильцов. Сохрани черновик графика."
+                    )
+            else:
+                if a.button("Открыть на согласование", key="open-" + item["id"]):
+                    if item["status"] == "needs_revision":
+                        if not api("POST", f"/drafts/{item['draft']}/reopen"):
+                            st.stop()
+                    go("Согласование")
+                if b.button("Доработать с ассистентом", key="revise-" + item["id"]):
+                    ask(item["suggested_prompt"])
 
-user = api("GET", "/auth/me")
-if not user:
+
+if "token" not in st.session_state:
+    login()
     st.stop()
+USER = api("GET", "/auth/me")
+if not USER:
+    st.stop()
+MANAGER = USER["role"] == "manager"
+NAMES = api("GET", "/catalog")
+NAMES = NAMES or {}
 with st.sidebar:
-    st.markdown("### 🏡 Тихий двор")
-    st.caption("ТСЖ · Ростов-на-Дону")
-    st.divider()
+    st.title("🏡 Тихий двор")
+    st.caption("Личный кабинет менеджера" if MANAGER else "Личный кабинет жильца")
     pages = (
-        ["Обзор", "Помощник", "Обращения", "Документы", "На согласовании", "Планы и заявки"]
-        if user["role"] == "manager"
-        else ["Обращения", "Объявления"]
+        ["Обзор", "Помощник", "Обращения и работы", "График бригад", "Документы", "Согласование", "Планы"]
+        if MANAGER
+        else ["Уведомления", "Мои обращения"]
     )
     if "navigate_to" in st.session_state:
         st.session_state.page = st.session_state.pop("navigate_to")
     if st.session_state.get("page") not in pages:
         st.session_state.page = pages[0]
-    page = st.radio("Рабочее пространство", pages, key="page")
-    st.divider()
-    st.caption("Правление" if user["role"] == "manager" else "Личный кабинет жильца")
-    st.write(user["id"])
-    if st.button("Выйти", width="stretch"):
+    page = st.radio("Разделы", pages, key="page")
+    if st.button("Сменить пользователя", width="stretch"):
         st.session_state.clear()
         st.rerun()
     health = api("GET", "/health") or {}
-    if health.get("ready") and health.get("worker_online"):
-        st.caption("🟢 Система готова")
-    elif health.get("index_error"):
-        st.error("Поиск недоступен. Нужна проверка системы.")
-    elif not health.get("ready"):
-        st.caption("🟡 Подготавливается поиск по документам")
-    else:
-        st.caption("🟠 Обработчик запросов недоступен")
-    st.caption("Синтетический учебный стенд\nPolza · DeepSeek V4 Flash")
+    st.caption("🟢 Сервис готов" if health.get("ready") else "🟡 Подготавливается поиск документов")
 
 if page == "Обзор":
     data = api("GET", "/overview")
     if not data:
         st.stop()
-    st.markdown('<div class="eyebrow">Пульт управления домом</div>', unsafe_allow_html=True)
     st.title("Что требует внимания")
-    st.caption(f"Учебная дата: {data['as_of']} · {data['house'][0]['address']}")
-    st.markdown(
-        '<div class="hero"><h2>От наблюдения к обоснованному решению</h2><p>Попросите ассистента проверить рост потребления, сопоставить сметы или составить график ремонта. Он найдёт основания, покажет ограничения и подготовит черновик для согласования.</p></div>',
-        unsafe_allow_html=True,
-    )
-    a, b, c, d = st.columns(4)
-    a.metric("Подъезды", len(data["zones"]))
-    b.metric("Проверить потребление", sum(r["flag"] == "investigate" for r in data["consumption"]["zones"]))
+    st.caption(f"Дата расчёта: {data['as_of']} · {data['house'][0]['address']}")
+    a, b, c = st.columns(3)
+    a.metric("На согласовании", data["pending_drafts"])
+    b.metric("Незавершённые задачи", len(data["obligations"]))
     c.metric(
-        "Неполные показания", sum(r["flag"] == "insufficient_data" for r in data["consumption"]["zones"])
+        "Подъезды с ростом потребления", sum(z["flag"] == "investigate" for z in data["consumption"]["zones"])
     )
-    d.metric("На согласовании", data["pending_drafts"])
-    left, right = st.columns([1.3, 1])
+    st.subheader("Задачи и сроки")
+    reminders(data["obligations"])
+    left, right = st.columns(2)
     with left:
         st.subheader("Общедомовое потребление")
         readings = api("GET", "/records/reading") or []
         if readings:
             df = pd.DataFrame(readings)
-            df["period"] = pd.to_datetime(df["period"])
-            st.line_chart(
-                df.pivot(index="period", columns="zone_id", values="quantity"),
-                height=260,
-                color=["#16766d", "#e7a44b", "#7296b4"],
-            )
-        st.caption("кВт⋅ч · Только общее имущество. Пропуски не заменяются нулём.")
-        if st.button("Разобрать рост в подъезде 2 →", type="primary"):
+            df["Подъезд"] = df["zone_id"].map(lambda x: NAMES.get(x, x))
+            st.line_chart(df.pivot(index="period", columns="Подъезд", values="quantity"), height=230)
+        if st.button("Разобрать рост потребления"):
             ask(
-                "Почему выросло общедомовое потребление в подъезде 2? Проверь осмотры и предложи следующий шаг."
+                "Почему выросло общедомовое потребление во втором подъезде? Проверь осмотры и предложи следующий шаг."
             )
     with right:
-        st.subheader("Ближайшие действия")
-        for event in data["incidents"]["incidents"]:
-            with st.container(border=True):
-                st.markdown("**" + event["title"] + "**")
-                st.caption(event["zone_id"] + " · " + event["date"])
-                st.write(event["evidence"])
-        st.info("Закрытая задача по замене крана пока не подтверждена актом.")
-    st.subheader("Начать исследование")
-    scenarios = [
+        st.subheader("Отключения и события дома")
+        for incident in data["incidents"]["incidents"]:
+            st.markdown("**" + incident["title"] + "**")
+            st.caption(NAMES.get(incident["zone_id"], "Весь дом"))
+            st.write(incident["evidence"])
+    st.subheader("С чем поможет ассистент")
+    for title, text in [
         (
-            "Тарифные изменения",
-            "Как изменится стоимость общедомовой электроэнергии в следующем месяце? Сравни с текущей датой, проверь применимость актов.",
+            "Проверить тарифы",
+            "Как изменятся расходы на общедомовую электроэнергию в следующем месяце? Проверь применимость актов.",
         ),
-        (
-            "Сравнить подрядчиков",
-            "Сравни предложения на замену крана с техническим заданием. Какое предложение полное?",
-        ),
-        (
-            "График бригад",
-            "Составь график всех ремонтных работ с учётом смен, поставок и зависимостей. Подготовь черновик.",
-        ),
-        (
-            "Бюджет дома",
-            "Подготовь план общедомовых расходов с лимитом 155000 рублей. Обязательные расходы и резерв сохрани.",
-        ),
-        ("Исполнение решений", "Какие решения собрания подтверждены актами, а какие ещё нужно проверить?"),
-    ]
-    columns = st.columns(3)
-    for i, (title, prompt) in enumerate(scenarios):
-        with columns[i % 3]:
-            if st.button(title + " →", width="stretch"):
-                ask(prompt)
+        ("Сравнить подрядчиков", "Сравни предложения на замену крана с техническим заданием."),
+        ("Подготовить бюджет", "Подготовь черновик бюджета общего имущества с лимитом 155000 рублей."),
+        ("Проверить решения собрания", "Какие решения собрания подтверждены актами?"),
+    ]:
+        if st.button(title):
+            ask(text)
 
 elif page == "Помощник":
-    st.title("Исследование с ассистентом")
-    st.caption("Сохранённый контекст · Источники к выводам · Действия через согласование")
+    st.title("Помощник менеджера")
+    st.caption("Опишите задачу. Ассистент покажет проверенные данные, основания и следующий шаг.")
     sessions = api("GET", "/sessions") or []
-    top, add = st.columns([4, 1])
     ids = [s["id"] for s in sessions]
     if st.session_state.get("session_id") not in ids:
         st.session_state.session_id = ids[0] if ids else None
-    with top:
-        if ids:
-            names = {s["id"]: s["title"] for s in sessions}
-            selected = st.selectbox(
-                "Исследование",
-                ids,
-                index=ids.index(st.session_state.session_id),
-                format_func=lambda x: names[x],
-            )
-            st.session_state.session_id = selected
-    with add:
-        st.write("")
-        if st.button("＋ Новое", width="stretch"):
-            result = api("POST", "/sessions", {"title": "Исследование " + str(len(sessions) + 1)})
-            if result:
-                st.session_state.session_id = result["id"]
-                st.rerun()
+    a, b = st.columns([4, 1])
+    if ids:
+        titles = {s["id"]: readable(s["title"], NAMES) for s in sessions}
+        st.session_state.session_id = a.selectbox(
+            "Диалог", ids, index=ids.index(st.session_state.session_id), format_func=lambda x: titles[x]
+        )
+    if b.button("Новый диалог"):
+        result = api("POST", "/sessions", {"title": "Новый диалог"})
+        if result:
+            st.session_state.session_id = result["id"]
+            st.rerun()
     history = (
         api("GET", f"/sessions/{st.session_state.session_id}/runs") if st.session_state.session_id else []
     )
-    for item in history or []:
+    for run in history or []:
         with st.chat_message("user"):
-            st.write(item["prompt"])
+            st.write(readable(run["prompt"], NAMES))
         with st.chat_message("assistant"):
-            if item["answer"]:
-                st.markdown(item["answer"])
-            elif item["status"] in {"queued", "running"}:
-                watch(item["id"])
+            if run["answer"]:
+                st.markdown(readable(run["answer"], NAMES))
+                if st.button("Показать основания и ход проверки", key="trace-" + run["id"]):
+                    for event in api("GET", f"/runs/{run['id']}/trace") or []:
+                        if event["type"] == "tool_result":
+                            tool_result(event["data"])
+            elif run["status"] in {"queued", "running"}:
+                watch(run["id"])
             else:
-                st.error(item["error"] or "Запрос не завершён")
-    pending = st.session_state.pop("pending_prompt", None)
-    if not history and not pending:
-        st.info(
-            "Например: «Почему выросло потребление в подъезде 2?» После ответа можно уточнить: «Подготовь заявку на проверку». Контекст сохраняется внутри исследования."
-        )
+                st.error(run["error"] or "Запрос не завершён")
     prompt = st.chat_input(
-        "Что проверить по управлению домом?", max_chars=4000, disabled=not health.get("ready")
+        "Например: составь график работ по одобренным заявкам", disabled=not health.get("ready")
     )
-    if pending or prompt:
+    pending = st.session_state.pop("pending_prompt", None)
+    if prompt or pending:
         text = pending or prompt
         if not st.session_state.session_id:
             result = api("POST", "/sessions", {"title": text[:70]})
             if not result:
                 st.stop()
             st.session_state.session_id = result["id"]
-        result = api(
+        if api(
             "POST",
             "/runs",
             {"session_id": st.session_state.session_id, "text": text, "nonce": uuid.uuid4().hex},
-        )
-        if result:
+        ):
             st.rerun()
 
-elif page == "Обращения":
-    st.title("Обращения по дому")
-    st.caption(
-        "Ассистент проверит известные события и подготовит ответ. Новые заявки на работы согласует правление."
-    )
-    with st.form("notice"):
-        text = st.text_area(
-            "Что произошло?",
-            placeholder="Подъезд, место, что наблюдаете и когда. Например: в подвале подъезда 2 постоянно горит свет.",
-            max_chars=2000,
-        )
-        if st.form_submit_button("Отправить на проверку", type="primary", disabled=not health.get("ready")):
-            if len(text.strip()) < 10:
-                st.warning("Добавьте описание: минимум 10 символов.")
-            else:
-                result = api("POST", "/notices", {"text": text, "nonce": uuid.uuid4().hex})
-                if result:
-                    st.success("Обращение принято. Обработка начнётся автоматически.")
-    if st.button("Обновить обращения"):
-        st.rerun()
-    for item in api("GET", "/notices") or []:
-        with st.container(border=True):
-            st.markdown("**" + item["prompt"] + "**")
-            if item["answer"]:
-                st.markdown(item["answer"])
-            elif item["status"] in {"queued", "running"}:
-                st.caption("Проверяется ассистентом")
-                if item.get("owner", user["id"]) == user["id"] and st.button(
-                    "Показать проверку", key=item["id"]
-                ):
-                    watch(item["id"])
-            else:
-                st.error(item.get("error") or "Запрос отклонён")
-
 elif page == "Документы":
-    st.title("Основания и документы")
-    st.caption(
-        "Все документы — синтетические. Хеш проверяет целостность файла; доверие источнику и применимость проверяются отдельно."
-    )
+    st.title("Документы дома")
+    st.subheader("Найти по смыслу")
+    with st.form("semantic"):
+        phrase = st.text_input(
+            "Что вы хотите узнать?", placeholder="Например: почему в подвале постоянно горит свет"
+        )
+        submitted = st.form_submit_button("Найти документы", type="primary")
+    if submitted:
+        with st.spinner("Сопоставляю смысл запроса с содержимым документов…"):
+            result = api("POST", "/documents/search", {"text": phrase})
+        if result:
+            st.session_state.semantic_hits = result["results"]
     docs = api("GET", "/documents") or []
-    query = st.text_input(
-        "Фильтр по названию или идентификатору", placeholder="Например: смета, акт, календарь"
-    )
-    for doc in docs:
-        if query and query.casefold() not in (doc["title"] + " " + doc["id"]).casefold():
-            continue
-        with st.expander(doc["title"] + " · " + doc["id"]):
-            st.caption("Статус: " + doc["status"] + " · SHA-256: " + doc["sha256"][:16] + "…")
-            st.text(doc["text"])
-            if st.button("Подготовить файл", key="load_" + doc["id"]):
-                blob = api("GET", f"/documents/{doc['id']}/download", raw=True)
-                if blob:
-                    st.download_button(
-                        "Скачать оригинал", blob, file_name=doc["file"].split("/")[-1], key="dl_" + doc["id"]
-                    )
-    st.divider()
-    phrase = st.text_input(
-        "Найти по смыслу через ассистента", placeholder="Например: свет в подвале не выключается"
-    )
-    if st.button("Исследовать документы", disabled=len(phrase) < 3):
-        ask("Найди в документах ТСЖ сведения по смыслу: " + phrase + ". Приведи первоисточники.")
-
-elif page == "На согласовании":
-    st.title("Решение остаётся за правлением")
-    st.caption(
-        "Проверьте текст, источники и расчёт. Подтверждение сохраняет заявку или публикует план/объявление внутри стенда."
-    )
-    drafts = api("GET", "/drafts") or []
-    pending_only = st.toggle("Только ожидающие решения", value=True)
-    visible = [d for d in drafts if not pending_only or d["status"] == "pending"]
-    if not visible:
-        st.info("Черновиков пока нет. Попросите ассистента подготовить заявку, уведомление или план.")
-    for draft in visible:
-        payload = draft["payload"]
-        with st.container(border=True):
-            st.subheader(payload["title"])
-            st.caption(draft["kind"] + " · " + draft["status"] + " · " + draft["owner"])
-            st.write(payload["body"])
-            st.caption("Основания: " + ", ".join(payload["sources"]))
-            if payload.get("validated_plan"):
-                with st.expander("Проверенный расчёт"):
-                    st.json(payload["validated_plan"])
-            if draft["status"] == "pending":
-                approve, reject, _ = st.columns([1, 1, 3])
-                if approve.button("Подтвердить", key="yes_" + draft["id"], type="primary"):
-                    if api("POST", f"/drafts/{draft['id']}/decision", {"approve": True}):
-                        st.rerun()
-                if reject.button("Отклонить", key="no_" + draft["id"]):
-                    if api("POST", f"/drafts/{draft['id']}/decision", {"approve": False}):
-                        st.rerun()
-
-elif page in {"Планы и заявки", "Объявления"}:
-    st.title(page)
-    for item in api("GET", "/publications") or []:
-        payload = item["payload"]
-        with st.container(border=True):
-            st.subheader(payload["title"])
-            st.write(payload["body"])
-            if payload.get("validated_plan"):
-                result = payload["validated_plan"]
-                if "schedule" in result:
-                    frame(result["schedule"])
-                    st.caption(result["slot_origin"])
-                if "selected" in result:
-                    frame(result["selected"], ["title", "cost_rub", "mandatory"])
-                    st.metric("Итого", f"{result['total_rub']:,} ₽")
-    if page == "Планы и заявки":
-        st.subheader("Подтверждённые заявки на работы")
-        for item in api("GET", "/tickets") or []:
+    if st.session_state.get("semantic_hits") is not None:
+        hits = st.session_state.semantic_hits
+        st.write(f"Найдено фрагментов: {len(hits)}. Откройте источник, чтобы прочитать документ целиком.")
+        seen = set()
+        for hit in hits:
+            if hit["source_id"] in seen:
+                continue
+            seen.add(hit["source_id"])
             with st.container(border=True):
-                st.markdown("**" + item["payload"]["title"] + "**")
-                st.write(item["payload"]["body"])
+                st.markdown("**" + NAMES.get(hit["source_id"], hit["title"]) + "**")
+                st.write(readable(hit["text"], NAMES))
+        if st.button("Показать все документы"):
+            st.session_state.pop("semantic_hits", None)
+            st.rerun()
+        docs = [d for d in docs if d["id"] in seen]
+    st.divider()
+    st.subheader("Перечень документов")
+    phrase = st.text_input("Фильтр по названию", placeholder="Например: тариф, смета, протокол")
+    for doc in docs:
+        title = NAMES.get(doc["id"], doc["title"])
+        if phrase and phrase.casefold() not in title.casefold():
+            continue
+        with st.expander(title):
+            st.caption("Статус: " + STATUS.get(doc["status"], doc["status"]))
+            st.text(document_text(doc, NAMES))
+            st.download_button(
+                "Скачать документ",
+                lambda id=doc["id"], token=st.session_state.token: download(id, token),
+                file_name=title + "." + doc["file"].rsplit(".", 1)[1],
+                key="dl-" + doc["id"],
+            )
+
+elif page in {"Обращения и работы", "Мои обращения"}:
+    st.title("Обращения жильцов" if MANAGER else "Мои обращения")
+    st.caption("Обращение → проверка → согласование менеджером → назначение бригады → выполнение")
+    with st.expander("Отправить обращение", expanded=not MANAGER):
+        with st.form("notice"):
+            zone = st.selectbox(
+                "Где нужна помощь?",
+                ["all", "Z1", "Z2", "Z3"],
+                format_func=lambda x: STATUS.get(x, NAMES.get(x, x)),
+            )
+            text = st.text_area(
+                "Что произошло?", placeholder="Опишите место, проблему и когда вы её заметили", max_chars=2000
+            )
+            if st.form_submit_button("Отправить", type="primary", disabled=not health.get("ready")):
+                result = api("POST", "/notices", {"text": text, "zone_id": zone, "nonce": uuid.uuid4().hex})
+                if result:
+                    st.success(
+                        "Обращение принято. Его проверит ассистент, решение о работах примет менеджер."
+                    )
+    if st.button("Обновить статусы"):
+        st.rerun()
+    for case in api("GET", "/cases") or []:
+        with st.container(border=True):
+            st.markdown("**" + case["text"] + "**")
+            st.caption(NAMES.get(case["zone_id"], "Весь дом"))
+            st.write(STATUS.get(case["status"], case["status"]))
+            stages = {
+                "checking": 1,
+                "needs_review": 1,
+                "awaiting_approval": 2,
+                "revision_required": 2,
+                "approved": 3,
+                "scheduled": 4,
+                "in_progress": 5,
+                "completed": 6,
+            }
+            st.progress(stages.get(case["status"], 0) / 6)
+            agent = case.get("agent") or {}
+            if agent.get("answer"):
+                with st.expander("Ответ и основания проверки"):
+                    st.markdown(readable(agent["answer"], NAMES))
+            elif agent.get("error"):
+                st.warning(
+                    "Проверку ассистента не удалось завершить. Менеджер может рассмотреть обращение вручную."
+                )
+            elif case["resident"] == USER["id"] and st.button(
+                "Посмотреть проверку ассистента", key="case-trace-" + case["id"]
+            ):
+                watch(case["run"])
+            work = case.get("work")
+            if work:
+                st.write("Работа: " + readable(work["title"], NAMES))
+                if work.get("starts_at"):
+                    st.success(
+                        f"{work.get('crew_name', NAMES.get(work['crew'], 'Назначенная бригада'))}: {value(work['starts_at'])} — {value(work['ends_at'])}"
+                    )
+                else:
+                    st.info("Заявка одобрена. Менеджеру нужно уточнить работу и утвердить время выполнения.")
+                if work.get("completion_note"):
+                    st.write("Результат: " + work["completion_note"])
+            if MANAGER:
+                if (
+                    not work
+                    and case["status"] not in {"checking", "out_of_scope"}
+                    and st.button("Открыть заявку на согласование", key="case-prepare-" + case["id"])
+                ):
+                    if api("POST", f"/cases/{case['id']}/prepare-ticket"):
+                        go("Согласование")
+                if work and st.button("Открыть работу и назначение", key="case-work-" + case["id"]):
+                    go("График бригад")
+
+elif page == "График бригад":
+    st.title("Смены и работы бригад")
+    data = api("GET", "/calendar") or {}
+    st.caption(
+        "Серые полосы — смены, тёмные — занятость и перерывы, зелёные — утверждённые работы. Время московское."
+    )
+    crews = {c["id"]: c["name"] for c in data.get("crews", [])}
+
+    def bars(rows, kind):
+        return [
+            {
+                "Бригада": crews.get(r["crew"], r.get("name", "Бригада")),
+                "Начало": r["starts_at"][:16],
+                "Окончание": r["ends_at"][:16],
+                "Работа": readable(r.get("title", kind), NAMES),
+            }
+            for r in rows
+        ]
+
+    def layer(rows, color, size):
+        return (
+            alt.Chart(pd.DataFrame(rows))
+            .mark_bar(color=color, size=size)
+            .encode(
+                x=alt.X("Начало:T", title="Дата и время", axis=alt.Axis(format="%d.%m %H:%M")),
+                x2="Окончание:T",
+                y=alt.Y("Бригада:N", title=None, axis=alt.Axis(labelLimit=260)),
+                tooltip=[
+                    "Бригада",
+                    "Работа",
+                    alt.Tooltip("Начало:T", format="%d.%m %H:%M"),
+                    alt.Tooltip("Окончание:T", format="%d.%m %H:%M"),
+                ],
+            )
+        )
+
+    layers = []
+    for rows, color, size, kind in [
+        (data.get("shifts", []), "#dfe9ee", 30, "Рабочая смена"),
+        (data.get("unavailable", []), "#a1acb4", 28, "Занятость / перерыв"),
+        (data.get("assignments", []), "#16766d", 20, "Назначенная работа"),
+    ]:
+        if rows:
+            layers.append(layer(bars(rows, kind), color, size))
+    if layers:
+        chart = layers[0]
+        for another in layers[1:]:
+            chart = chart + another
+        st.altair_chart(chart.properties(height=max(220, 70 * len(crews))), width="stretch")
+    a, b, c = st.tabs(["Смены и доступность", "Назначенные работы", "Ожидают назначения"])
+    with a:
+        table(data.get("shifts", []), ["name", "skill", "starts_at", "ends_at"])
+        if data.get("unavailable"):
+            st.write("Занятость и перерывы")
+            table(data["unavailable"], ["name", "starts_at", "ends_at"])
+    with b:
+        table(data.get("assignments", []), ["title", "crew", "starts_at", "ends_at"])
+    with c:
+        table(data.get("jobs", []), ["title", "skill", "duration"])
+        if st.button("Подобрать график с ассистентом", type="primary"):
+            ask(
+                "Подбери график всех неназначенных работ, включая одобренные обращения жильцов. Сохрани черновик для утверждения."
+            )
+    st.subheader("Работы по обращениям")
+    for work in api("GET", "/work-orders") or []:
+        with st.container(border=True):
+            st.markdown("**" + readable(work["title"], NAMES) + "**")
+            st.write(STATUS.get(work["status"], work["status"]))
+            if work["status"] in {"needs_details", "approved"}:
+                with st.form("spec-" + work["id"]):
+                    skill = st.selectbox(
+                        "Нужный специалист",
+                        ["electrician", "plumber"],
+                        index=["electrician", "plumber"].index(work["skill"])
+                        if work["skill"] in {"electrician", "plumber"}
+                        else None,
+                        placeholder="Выберите специалиста",
+                        format_func=lambda s: STATUS[s],
+                    )
+                    duration = st.number_input("Продолжительность работы, часов", 1, 8, work["duration"])
+                    zone = st.selectbox(
+                        "Подъезд",
+                        ["all", "Z1", "Z2", "Z3"],
+                        index=["all", "Z1", "Z2", "Z3"].index(work["zone_id"])
+                        if work["zone_id"] in {"all", "Z1", "Z2", "Z3"}
+                        else 0,
+                        format_func=lambda x: STATUS.get(x, NAMES.get(x, x)),
+                    )
+                    if st.form_submit_button("Сохранить для планирования"):
+                        if not skill:
+                            st.warning("Выберите нужного специалиста")
+                        elif api(
+                            "POST",
+                            f"/work-orders/{work['id']}/details",
+                            {"skill": skill, "duration": duration, "zone_id": zone},
+                        ):
+                            st.rerun()
+            elif work["status"] == "scheduled":
+                st.write(
+                    f"{NAMES.get(work['crew'], 'Бригада')} · {value(work['starts_at'])} — {value(work['ends_at'])}"
+                )
+                if st.button("Отметить начало работ", key="start-" + work["id"]):
+                    if api("POST", f"/work-orders/{work['id']}/status", {"status": "in_progress"}):
+                        st.rerun()
+            elif work["status"] == "in_progress":
+                with st.form("complete-" + work["id"]):
+                    note = st.text_area("Результат работ и основание завершения")
+                    if st.form_submit_button("Подтвердить завершение"):
+                        if api(
+                            "POST", f"/work-orders/{work['id']}/status", {"status": "completed", "note": note}
+                        ):
+                            st.rerun()
+            elif work["status"] == "completed":
+                st.write(work["completion_note"])
+
+elif page == "Согласование":
+    st.title("Документы на согласовании")
+    st.caption(
+        "Проверьте основания и расчёт. После отклонения задача останется в напоминаниях со сроком доработки."
+    )
+    history = st.toggle("Показать ранее рассмотренные документы", value=False)
+    drafts = api("GET", "/drafts") or []
+    visible = [d for d in drafts if history or d["status"] == "pending"]
+    if not visible:
+        st.info("Нет документов, ожидающих решения. Незавершённые задачи остаются на обзоре.")
+    for d in visible:
+        p = d["payload"]
+        with st.container(border=True):
+            st.subheader(readable(p["title"], NAMES))
+            st.caption(KINDS[d["kind"]] + " · " + STATUS.get(d["status"], d["status"]))
+            if p.get("validated_plan"):
+                plan_view(p["validated_plan"])
+            else:
+                st.write(readable(p["body"], NAMES))
+            sources(p.get("sources", []))
+            if d["status"] == "pending":
+                with st.form("approve-" + d["id"]):
+                    spec = None
+                    if d["kind"] == "ticket":
+                        st.write("Параметры для подбора бригады")
+                        skill = st.selectbox(
+                            "Специализация",
+                            ["electrician", "plumber"],
+                            index=None,
+                            placeholder="Выберите специалиста",
+                            format_func=lambda x: STATUS[x],
+                        )
+                        hours = st.number_input("Продолжительность, часов", 1, 8, 1)
+                        zones = ["all", "Z1", "Z2", "Z3"]
+                        selected = p.get("zone_id", "all")
+                        zone = st.selectbox(
+                            "Место работ",
+                            zones,
+                            index=zones.index(selected) if selected in zones else 0,
+                            format_func=lambda x: STATUS.get(x, NAMES.get(x, x)),
+                        )
+                        spec = {"skill": skill, "duration": hours, "zone_id": zone}
+                    reason = st.text_input("Комментарий к решению / что исправить")
+                    due = st.date_input("Срок доработки при отклонении", date.today() + timedelta(days=7))
+                    a, b = st.columns(2)
+                    yes = a.form_submit_button("Утвердить", type="primary")
+                    no = b.form_submit_button("Вернуть на доработку")
+                    if yes or no:
+                        if yes and d["kind"] == "ticket" and not spec["skill"]:
+                            st.warning("Укажите нужную специализацию бригады перед утверждением")
+                            result = None
+                        else:
+                            result = api(
+                                "POST",
+                                f"/drafts/{d['id']}/decision",
+                                {
+                                    "approve": bool(yes),
+                                    "reason": reason,
+                                    "due_date": due.isoformat(),
+                                    "work_spec": spec,
+                                },
+                            )
+                        if result:
+                            st.rerun()
+            elif d["status"] == "rejected" and st.button("Вернуть на согласование", key="reopen-" + d["id"]):
+                if api("POST", f"/drafts/{d['id']}/reopen"):
+                    st.rerun()
+
+elif page == "Планы":
+    st.title("Утверждённые планы")
+    publications = api("GET", "/publications") or []
+    if not publications:
+        st.info("Утверждённые бюджет, график и уведомления появятся здесь после согласования.")
+    for pub in publications:
+        p = pub["payload"]
+        with st.container(border=True):
+            st.subheader(readable(p["title"], NAMES))
+            if p.get("validated_plan"):
+                plan_view(p["validated_plan"])
+            else:
+                st.write(readable(p["body"], NAMES))
+            sources(p.get("sources", []))
+
+elif page == "Уведомления":
+    st.title("Уведомления дома")
+    items = api("GET", "/notifications") or []
+    if not items:
+        st.info("Новых уведомлений нет.")
+    for item in items:
+        with st.container(border=True):
+            st.subheader(item["title"])
+            if item.get("zone_id"):
+                st.caption(NAMES.get(item["zone_id"], "Весь дом"))
+            st.write(readable(item["body"], NAMES))
+    if st.button("Перейти к моим обращениям"):
+        go("Мои обращения")

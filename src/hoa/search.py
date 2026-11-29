@@ -39,7 +39,9 @@ class Search:
                 return
         else:
             self.client.create_collection(
-                self.collection, vectors_config=models.VectorParams(size=384, distance=models.Distance.COSINE)
+                self.collection,
+                vectors_config=models.VectorParams(size=384, distance=models.Distance.COSINE),
+                wal_config=models.WalConfigDiff(wal_capacity_mb=1, wal_segments_ahead=0),
             )
         fragments = [(d, i, t) for d in docs for i, t in enumerate(chunks(d["text"]))]
         vectors = self.encoder.embed([t for _, _, t in fragments], batch_size=16)
