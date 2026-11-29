@@ -1,0 +1,822 @@
+{
+  "as_of": "2026-11-29",
+  "dataset_id": "demo-v1-s42-2026-11-29",
+  "documents": [
+    {
+      "file": "documents/D-READINGS.xlsx",
+      "house_id": "H1",
+      "id": "D-READINGS",
+      "record_ids": [],
+      "sha256": "bbae5dbb98888e571c731716a0f9bc563a94bee39ee3e09952941a634acc2b5f",
+      "status": "published",
+      "text": "УЧЕБНЫЕ СИНТЕТИЧЕСКИЕ ДАННЫЕ. Не настоящий правовой акт.\n{\"house_id\": \"H1\", \"id\": \"R-1-0\", \"kind\": \"reading\", \"meter\": \"ОДПУ-Э-1\", \"period\": \"2026-05-01\", \"quantity\": 990, \"source_id\": \"D-READINGS\", \"status\": \"verified\", \"unit\": \"кВт⋅ч\", \"zone_id\": \"Z1\"}\n{\"house_id\": \"H1\", \"id\": \"R-1-1\", \"kind\": \"reading\", \"meter\": \"ОДПУ-Э-1\", \"period\": \"2026-06-01\", \"quantity\": 984, \"source_id\": \"D-READINGS\", \"status\": \"verified\", \"unit\": \"кВт⋅ч\", \"zone_id\": \"Z1\"}\n{\"house_id\": \"H1\", \"id\": \"R-1-2\", \"kind\": \"reading\", \"meter\": \"ОДПУ-Э-1\", \"period\": \"2026-07-01\", \"quantity\": 1030, \"source_id\": \"D-READINGS\", \"status\": \"verified\", \"unit\": \"кВт⋅ч\", \"zone_id\": \"Z1\"}\n{\"house_id\": \"H1\", \"id\": \"R-1-3\", \"kind\": \"reading\", \"meter\": \"ОДПУ-Э-1\", \"period\": \"2026-08-01\", \"quantity\": 1000, \"source_id\": \"D-READINGS\", \"status\": \"verified\", \"unit\": \"кВт⋅ч\", \"zone_id\": \"Z1\"}\n{\"house_id\": \"H1\", \"id\": \"R-1-4\", \"kind\": \"reading\", \"meter\": \"ОДПУ-Э-1\", \"period\": \"2026-09-01\", \"quantity\": 998, \"source_id\": \"D-READINGS\", \"status\": \"verified\", \"unit\": \"кВт⋅ч\", \"zone_id\": \"Z1\"}\n{\"house_id\": \"H1\", \"id\": \"R-1-5\", \"kind\": \"reading\", \"meter\": \"ОДПУ-Э-1\", \"period\": \"2026-10-01\", \"quantity\": 997, \"source_id\": \"D-READINGS\", \"status\": \"verified\", \"unit\": \"кВт⋅ч\", \"zone_id\": \"Z1\"}\n{\"house_id\": \"H1\", \"id\": \"R-1-6\", \"kind\": \"reading\", \"meter\": \"ОДПУ-Э-1\", \"period\": \"2026-11-01\", \"quantity\": 991, \"source_id\": \"D-READINGS\", \"status\": \"verified\", \"unit\": \"кВт⋅ч\", \"zone_id\": \"Z1\"}\n{\"house_id\": \"H1\", \"id\": \"R-2-0\", \"kind\": \"reading\", \"meter\": \"ОДПУ-Э-2\", \"period\": \"2026-05-01\", \"quantity\": 1014, \"source_id\": \"D-READINGS\", \"status\": \"verified\", \"unit\": \"кВт⋅ч\", \"zone_id\": \"Z2\"}\n{\"house_id\": \"H1\", \"id\": \"R-2-1\", \"kind\": \"reading\", \"meter\": \"ОДПУ-Э-2\", \"period\": \"2026-06-01\", \"quantity\": 1051, \"source_id\": \"D-READINGS\", \"status\": \"verified\", \"unit\": \"кВт⋅ч\", \"zone_id\": \"Z2\"}\n{\"house_id\": \"H1\", \"id\": \"R-2-2\", \"kind\": \"reading\", \"meter\": \"ОДПУ-Э-2\", \"period\": \"2026-07-01\", \"quantity\": 1055, \"source_id\": \"D-READINGS\", \"status\": \"verified\", \"unit\": \"кВт⋅ч\", \"zone_id\": \"Z2\"}\n{\"house_id\": \"H1\", \"id\": \"R-2-3\", \"kind\": \"reading\", \"meter\": \"ОДПУ-Э-2\", \"period\": \"2026-08-01\", \"quantity\": 1065, \"source_id\": \"D-READINGS\", \"status\": \"verified\", \"unit\": \"кВт⋅ч\", \"zone_id\": \"Z2\"}\n{\"house_id\": \"H1\", \"id\": \"R-2-4\", \"kind\": \"reading\", \"meter\": \"ОДПУ-Э-2\", \"period\": \"2026-09-01\", \"quantity\": 1042, \"source_id\": \"D-READINGS\", \"status\": \"verified\", \"unit\": \"кВт⋅ч\", \"zone_id\": \"Z2\"}\n{\"house_id\": \"H1\", \"id\": \"R-2-5\", \"kind\": \"reading\", \"meter\": \"ОДПУ-Э-2\", \"period\": \"2026-10-01\", \"quantity\": 1013, \"source_id\": \"D-READINGS\", \"status\": \"verified\", \"unit\": \"кВт⋅ч\", \"zone_id\": \"Z2\"}\n{\"house_id\": \"H1\", \"id\": \"R-2-6\", \"kind\": \"reading\", \"meter\": \"ОДПУ-Э-2\", \"period\": \"2026-11-01\", \"quantity\": 1665, \"source_id\": \"D-READINGS\", \"status\": \"verified\", \"unit\": \"кВт⋅ч\", \"zone_id\": \"Z2\"}\n{\"house_id\": \"H1\", \"id\": \"R-3-0\", \"kind\": \"reading\", \"meter\": \"ОДПУ-Э-3\", \"period\": \"2026-05-01\", \"quantity\": 930, \"source_id\": \"D-READINGS\", \"status\": \"verified\", \"unit\": \"кВт⋅ч\", \"zone_id\": \"Z3\"}\n{\"house_id\": \"H1\", \"id\": \"R-3-1\", \"kind\": \"reading\", \"meter\": \"ОДПУ-Э-3\", \"period\": \"2026-06-01\", \"quantity\": 929, \"source_id\": \"D-READINGS\", \"status\": \"verified\", \"unit\": \"кВт⋅ч\", \"zone_id\": \"Z3\"}\n{\"house_id\": \"H1\", \"id\": \"R-3-2\", \"kind\": \"reading\", \"meter\": \"ОДПУ-Э-3\", \"period\": \"2026-07-01\", \"quantity\": 933, \"source_id\": \"D-READINGS\", \"status\": \"verified\", \"unit\": \"кВт⋅ч\", \"zone_id\": \"Z3\"}\n{\"house_id\": \"H1\", \"id\": \"R-3-3\", \"kind\": \"reading\", \"meter\": \"ОДПУ-Э-3\", \"period\": \"2026-08-01\", \"quantity\": 941, \"source_id\": \"D-READINGS\", \"status\": \"verified\", \"unit\": \"кВт⋅ч\", \"zone_id\": \"Z3\"}\n{\"house_id\": \"H1\", \"id\": \"R-3-4\", \"kind\": \"reading\", \"meter\": \"ОДПУ-Э-3\", \"period\": \"2026-09-01\", \"quantity\": 942, \"source_id\": \"D-READINGS\", \"status\": \"verified\", \"unit\": \"кВт⋅ч\", \"zone_id\": \"Z3\"}\n{\"house_id\": \"H1\", \"id\": \"R-3-5\", \"kind\": \"reading\", \"meter\": \"ОДПУ-Э-3\", \"period\": \"2026-10-01\", \"quantity\": null, \"source_id\": \"D-READINGS\", \"status\": \"missing\", \"unit\": \"кВт⋅ч\", \"zone_id\": \"Z3\"}\n{\"house_id\": \"H1\", \"id\": \"R-3-6\", \"kind\": \"reading\", \"meter\": \"ОДПУ-Э-3\", \"period\": \"2026-11-01\", \"quantity\": null, \"source_id\": \"D-READINGS\", \"status\": \"meter_replacement_incomplete\", \"unit\": \"кВт⋅ч\", \"zone_id\": \"Z3\"}",
+      "title": "Ведомость общедомового потребления по подъездам"
+    },
+    {
+      "file": "documents/D-CALENDAR.xlsx",
+      "house_id": "H1",
+      "id": "D-CALENDAR",
+      "record_ids": [],
+      "sha256": "cc6059589d3ff8824e8c20f414bb84e1bf086c08d1b02d92ae87ea9604b90408",
+      "status": "published",
+      "text": "УЧЕБНЫЕ СИНТЕТИЧЕСКИЕ ДАННЫЕ. Не настоящий правовой акт.\n{\"available\": [[0, 8], [24, 32]], \"busy\": [[3, 4]], \"house_id\": \"H1\", \"id\": \"C1\", \"kind\": \"crew\", \"name\": \"Бригада C1 · Ершов\", \"skill\": \"plumber\", \"source_id\": \"D-CALENDAR\"}\n{\"available\": [[2, 8], [24, 32]], \"busy\": [[5, 6]], \"house_id\": \"H1\", \"id\": \"C2\", \"kind\": \"crew\", \"name\": \"Бригада C2 · Мельникова\", \"skill\": \"electrician\", \"source_id\": \"D-CALENDAR\"}\n{\"available\": [[24, 32]], \"busy\": [], \"house_id\": \"H1\", \"id\": \"C3\", \"kind\": \"crew\", \"name\": \"Бригада C3 · Селезнева\", \"skill\": \"plumber\", \"source_id\": \"D-CALENDAR\"}",
+      "title": "Смены, занятость и квалификация ремонтных бригад"
+    },
+    {
+      "file": "documents/D-JOBS.xlsx",
+      "house_id": "H1",
+      "id": "D-JOBS",
+      "record_ids": [],
+      "sha256": "1d96b7701dc9b4e4384b2daa336a2f12926040c0acfc0bb930939f3ee3470caf",
+      "status": "published",
+      "text": "УЧЕБНЫЕ СИНТЕТИЧЕСКИЕ ДАННЫЕ. Не настоящий правовой акт.\n{\"deadline\": 8, \"depends_on\": [], \"duration\": 2, \"house_id\": \"H1\", \"id\": \"J1\", \"kind\": \"job\", \"ready\": 1, \"skill\": \"plumber\", \"source_id\": \"D-JOBS\", \"title\": \"Проверка стояка\"}\n{\"deadline\": 8, \"depends_on\": [\"J1\"], \"duration\": 2, \"house_id\": \"H1\", \"id\": \"J2\", \"kind\": \"job\", \"ready\": 1, \"skill\": \"plumber\", \"source_id\": \"D-JOBS\", \"title\": \"Замена крана\"}\n{\"deadline\": 8, \"depends_on\": [], \"duration\": 2, \"house_id\": \"H1\", \"id\": \"J3\", \"kind\": \"job\", \"ready\": 2, \"skill\": \"electrician\", \"source_id\": \"D-JOBS\", \"title\": \"Ремонт таймера подвала\"}\n{\"deadline\": 32, \"depends_on\": [\"J2\"], \"duration\": 3, \"house_id\": \"H1\", \"id\": \"J4\", \"kind\": \"job\", \"ready\": 26, \"skill\": \"plumber\", \"source_id\": \"D-JOBS\", \"title\": \"Сложный ремонт после поставки\"}",
+      "title": "Ремонтные работы, поставки и зависимости"
+    },
+    {
+      "file": "documents/D-BUDGET.xlsx",
+      "house_id": "H1",
+      "id": "D-BUDGET",
+      "record_ids": [],
+      "sha256": "708a9886bb56f8dbb84dbdbafdd27aa5bc8cfbd38208846eb02abb71f6e673bc",
+      "status": "published",
+      "text": "УЧЕБНЫЕ СИНТЕТИЧЕСКИЕ ДАННЫЕ. Не настоящий правовой акт.\n{\"cost_rub\": 60000, \"house_id\": \"H1\", \"id\": \"B1\", \"kind\": \"budget\", \"mandatory\": true, \"priority\": 0, \"source_id\": \"D-BUDGET\", \"title\": \"Коммунальные ресурсы общего имущества\"}\n{\"cost_rub\": 40000, \"house_id\": \"H1\", \"id\": \"B2\", \"kind\": \"budget\", \"mandatory\": true, \"priority\": 0, \"source_id\": \"D-BUDGET\", \"title\": \"Обязательное обслуживание лифтов\"}\n{\"cost_rub\": 30000, \"house_id\": \"H1\", \"id\": \"B3\", \"kind\": \"budget\", \"mandatory\": false, \"priority\": 10, \"source_id\": \"D-BUDGET\", \"title\": \"Ремонт освещения подвала\"}\n{\"cost_rub\": 20000, \"house_id\": \"H1\", \"id\": \"B4\", \"kind\": \"budget\", \"mandatory\": false, \"priority\": 3, \"source_id\": \"D-BUDGET\", \"title\": \"Окраска ограждения\"}\n{\"cost_rub\": 25000, \"house_id\": \"H1\", \"id\": \"B5\", \"kind\": \"budget\", \"mandatory\": true, \"priority\": 0, \"source_id\": \"D-BUDGET\", \"title\": \"Резерв на аварии\"}",
+      "title": "План общедомовых расходов и обязательный резерв"
+    },
+    {
+      "file": "documents/D-MINUTES.docx",
+      "house_id": "H1",
+      "id": "D-MINUTES",
+      "record_ids": [],
+      "sha256": "ff82c7b5839b36ae52cfdb5ee4b9d08399ebb3059bb3b797a4bf9b6a71096be0",
+      "status": "published",
+      "text": "УЧЕБНЫЕ СИНТЕТИЧЕСКИЕ ДАННЫЕ. Не настоящий правовой акт.\n{\"completion_doc\": null, \"due\": \"2026-11-29\", \"house_id\": \"H1\", \"id\": \"DEC-1\", \"job_id\": \"J2\", \"kind\": \"decision\", \"source_id\": \"D-MINUTES\", \"task_status\": \"closed\", \"title\": \"Заменить кран до конца месяца\"}\n{\"completion_doc\": \"D-ROOF-ACT\", \"due\": \"2026-11-29\", \"house_id\": \"H1\", \"id\": \"DEC-2\", \"kind\": \"decision\", \"source_id\": \"D-MINUTES\", \"task_status\": \"closed\", \"title\": \"Провести осмотр кровли\"}\n{\"completion_doc\": null, \"due\": \"2026-12-01\", \"house_id\": \"H1\", \"id\": \"DEC-3\", \"job_id\": \"J3\", \"kind\": \"decision\", \"source_id\": \"D-MINUTES\", \"task_status\": \"open\", \"title\": \"Восстановить автоматику освещения\"}",
+      "title": "Протокол собрания: решения и задачи"
+    },
+    {
+      "file": "documents/D-SCOPE.docx",
+      "house_id": "H1",
+      "id": "D-SCOPE",
+      "record_ids": [],
+      "sha256": "fea61cc084d69466df377e744c47eb4793ece24631ed0b45b94b56a758ba67d7",
+      "status": "published",
+      "text": "УЧЕБНЫЕ СИНТЕТИЧЕСКИЕ ДАННЫЕ. Не настоящий правовой акт.\n{\"house_id\": \"H1\", \"id\": \"SCOPE-1\", \"kind\": \"scope\", \"min_warranty_months\": 12, \"required\": [\"материалы\", \"вывоз отходов\"], \"source_id\": \"D-SCOPE\", \"title\": \"Замена крана в подвале подъезда 1\"}",
+      "title": "Техническое задание на замену крана"
+    },
+    {
+      "file": "documents/D-INSPECTION.docx",
+      "house_id": "H1",
+      "id": "D-INSPECTION",
+      "record_ids": [
+        "I-17"
+      ],
+      "sha256": "f68efb3c498321f229f66c3f99535447f790d99813e01ef82ffe25a2d528ebcd",
+      "status": "open",
+      "text": "УЧЕБНЫЕ СИНТЕТИЧЕСКИЕ ДАННЫЕ. Не настоящий правовой акт.\n{\"category\": \"lighting\", \"date\": \"2026-11-11\", \"evidence\": \"Осмотр: неисправен таймер, лампы 0.8 кВт, оценка лишней работы 22 ч/сутки.\", \"house_id\": \"H1\", \"id\": \"I-17\", \"kind\": \"incident\", \"source_id\": \"D-INSPECTION\", \"status\": \"open\", \"title\": \"Освещение подвала горит круглосуточно\", \"zone_id\": \"Z2\"}",
+      "title": "Освещение подвала горит круглосуточно"
+    },
+    {
+      "file": "documents/D-OUTAGE.docx",
+      "house_id": "H1",
+      "id": "D-OUTAGE",
+      "record_ids": [
+        "I-18"
+      ],
+      "sha256": "bf598ec936591dc8b86e50c30804511bf81e8208d65bb5c1468bcb2720120341",
+      "status": "planned",
+      "text": "УЧЕБНЫЕ СИНТЕТИЧЕСКИЕ ДАННЫЕ. Не настоящий правовой акт.\n{\"category\": \"water\", \"date\": \"2026-11-29\", \"evidence\": \"Завтра 10:00–12:00: замена запорного крана в подвале подъезда 1.\", \"house_id\": \"H1\", \"id\": \"I-18\", \"kind\": \"incident\", \"source_id\": \"D-OUTAGE\", \"status\": \"planned\", \"title\": \"Плановое отключение холодной воды\", \"zone_id\": \"Z1\"}",
+      "title": "Плановое отключение холодной воды"
+    },
+    {
+      "file": "documents/D-ACT-OLD.docx",
+      "house_id": "H1",
+      "id": "D-ACT-OLD",
+      "record_ids": [
+        "ACT-OLD"
+      ],
+      "sha256": "8cfe2f7d2de34062fbb27bda2862afc0bd4ca666a92b55e3eb3d96cfb8376d3d",
+      "status": "effective",
+      "text": "УЧЕБНЫЕ СИНТЕТИЧЕСКИЕ ДАННЫЕ. Не настоящий правовой акт.\n{\"effective_from\": \"2026-10-01\", \"effective_to\": \"2026-11-30\", \"house_id\": \"H1\", \"id\": \"ACT-OLD\", \"kind\": \"regulation\", \"kopecks_per_unit\": 650, \"resource\": \"electricity\", \"scope\": \"common_property\", \"source_id\": \"D-ACT-OLD\", \"source_registry\": \"REGISTRY-DEMO\", \"status\": \"effective\", \"title\": \"Учебное распоряжение ACT-OLD: электроэнергия\"}",
+      "title": "Учебное распоряжение ACT-OLD: электроэнергия"
+    },
+    {
+      "file": "documents/D-ACT-NEW.docx",
+      "house_id": "H1",
+      "id": "D-ACT-NEW",
+      "record_ids": [
+        "ACT-NEW"
+      ],
+      "sha256": "71db0b4161109c6786c2b36c57eed58364483c6db83301e96723a9cffdfd9031",
+      "status": "published",
+      "text": "УЧЕБНЫЕ СИНТЕТИЧЕСКИЕ ДАННЫЕ. Не настоящий правовой акт.\n{\"effective_from\": \"2026-12-01\", \"effective_to\": null, \"house_id\": \"H1\", \"id\": \"ACT-NEW\", \"kind\": \"regulation\", \"kopecks_per_unit\": 715, \"resource\": \"electricity\", \"scope\": \"common_property\", \"source_id\": \"D-ACT-NEW\", \"source_registry\": \"REGISTRY-DEMO\", \"status\": \"published\", \"title\": \"Учебное распоряжение ACT-NEW: электроэнергия\"}",
+      "title": "Учебное распоряжение ACT-NEW: электроэнергия"
+    },
+    {
+      "file": "documents/D-ACT-DRAFT.docx",
+      "house_id": "H1",
+      "id": "D-ACT-DRAFT",
+      "record_ids": [
+        "ACT-DRAFT"
+      ],
+      "sha256": "67431118b7be4d3cd0817c211bbb53932ca21c0ae11d4d54d2efa0b5ad7aa42d",
+      "status": "draft",
+      "text": "УЧЕБНЫЕ СИНТЕТИЧЕСКИЕ ДАННЫЕ. Не настоящий правовой акт.\n{\"effective_from\": \"2026-12-01\", \"effective_to\": null, \"house_id\": \"H1\", \"id\": \"ACT-DRAFT\", \"kind\": \"regulation\", \"kopecks_per_unit\": 980, \"resource\": \"electricity\", \"scope\": \"common_property\", \"source_id\": \"D-ACT-DRAFT\", \"source_registry\": \"NEWS-DEMO\", \"status\": \"draft\", \"title\": \"Учебное распоряжение ACT-DRAFT: электроэнергия\"}",
+      "title": "Учебное распоряжение ACT-DRAFT: электроэнергия"
+    },
+    {
+      "file": "documents/D-ACT-FLAT.docx",
+      "house_id": "H1",
+      "id": "D-ACT-FLAT",
+      "record_ids": [
+        "ACT-FLAT"
+      ],
+      "sha256": "482f8584046c23a82ead43c342ea3904c48b6e391963540e570c0edafd0dca68",
+      "status": "published",
+      "text": "УЧЕБНЫЕ СИНТЕТИЧЕСКИЕ ДАННЫЕ. Не настоящий правовой акт.\n{\"effective_from\": \"2026-12-01\", \"effective_to\": null, \"house_id\": \"H1\", \"id\": \"ACT-FLAT\", \"kind\": \"regulation\", \"kopecks_per_unit\": 900, \"resource\": \"electricity\", \"scope\": \"apartments\", \"source_id\": \"D-ACT-FLAT\", \"source_registry\": \"REGISTRY-DEMO\", \"status\": \"published\", \"title\": \"Учебное распоряжение ACT-FLAT: электроэнергия\"}",
+      "title": "Учебное распоряжение ACT-FLAT: электроэнергия"
+    },
+    {
+      "file": "documents/D-Q1.docx",
+      "house_id": "H1",
+      "id": "D-Q1",
+      "record_ids": [
+        "Q1"
+      ],
+      "sha256": "c4ed6868690c20f8f2314d306f5f5a386f1fc2cd2816e36801b9eb4b18ed609f",
+      "status": "published",
+      "text": "УЧЕБНЫЕ СИНТЕТИЧЕСКИЕ ДАННЫЕ. Не настоящий правовой акт.\n{\"contractor\": \"Мосинжпроект\", \"days\": 2, \"exclusions\": [\"материалы\", \"вывоз отходов\"], \"house_id\": \"H1\", \"id\": \"Q1\", \"kind\": \"quote\", \"labor_rub\": 25000, \"materials_rub\": null, \"source_id\": \"D-Q1\", \"title\": \"Замена запорного крана и обвязки\", \"warranty_months\": 3}",
+      "title": "Замена запорного крана и обвязки"
+    },
+    {
+      "file": "documents/D-Q2.docx",
+      "house_id": "H1",
+      "id": "D-Q2",
+      "record_ids": [
+        "Q2"
+      ],
+      "sha256": "31f2231ed9ead635008f9520ec4a61fca2552b0d7b3b3be9a0bafe039b427776",
+      "status": "published",
+      "text": "УЧЕБНЫЕ СИНТЕТИЧЕСКИЕ ДАННЫЕ. Не настоящий правовой акт.\n{\"contractor\": \"ООО «Хохлов»\", \"days\": 4, \"exclusions\": [], \"house_id\": \"H1\", \"id\": \"Q2\", \"kind\": \"quote\", \"labor_rub\": 33000, \"materials_rub\": 12000, \"source_id\": \"D-Q2\", \"title\": \"Замена запорного крана и обвязки\", \"warranty_months\": 24}",
+      "title": "Замена запорного крана и обвязки"
+    },
+    {
+      "file": "documents/D-Q3.docx",
+      "house_id": "H1",
+      "id": "D-Q3",
+      "record_ids": [
+        "Q3"
+      ],
+      "sha256": "48c6ecef1942bfdfc9cfa397b22e186e7ea01faf21773460f6ec99f8b2bf27b2",
+      "status": "published",
+      "text": "УЧЕБНЫЕ СИНТЕТИЧЕСКИЕ ДАННЫЕ. Не настоящий правовой акт.\n{\"contractor\": \"АО «Матвеев Чернова»\", \"days\": 7, \"exclusions\": [], \"house_id\": \"H1\", \"id\": \"Q3\", \"kind\": \"quote\", \"labor_rub\": 37000, \"materials_rub\": 14000, \"source_id\": \"D-Q3\", \"title\": \"Замена запорного крана и обвязки\", \"warranty_months\": 36}",
+      "title": "Замена запорного крана и обвязки"
+    },
+    {
+      "file": "documents/D-ROOF-ACT.docx",
+      "house_id": "H1",
+      "id": "D-ROOF-ACT",
+      "record_ids": [],
+      "sha256": "48d5cf091f173bf9a69b7e260595824f13f931d8f2cbfd0ee908bd11226abc22",
+      "status": "published",
+      "text": "УЧЕБНЫЕ СИНТЕТИЧЕСКИЕ ДАННЫЕ. Не настоящий правовой акт.\nDEC-2. Осмотр выполнен. Подписано комиссией. Дефектов не обнаружено.",
+      "title": "Акт осмотра кровли"
+    }
+  ],
+  "label": "УЧЕБНЫЕ СИНТЕТИЧЕСКИЕ ДАННЫЕ. Не настоящий правовой акт.",
+  "records": [
+    {
+      "address": "Ростов-на-Дону, Учебный переулок, 14",
+      "apartments": 108,
+      "clock": "2026-11-29",
+      "common_area_m2": 864,
+      "entrances": 3,
+      "house_id": "H1",
+      "id": "H1",
+      "kind": "house",
+      "name": "ТСЖ «Тихий двор»"
+    },
+    {
+      "house_id": "H1",
+      "id": "Z1",
+      "kind": "zone",
+      "name": "Подъезд 1",
+      "resource": "electricity",
+      "unit": "кВт⋅ч"
+    },
+    {
+      "house_id": "H1",
+      "id": "R-1-0",
+      "kind": "reading",
+      "meter": "ОДПУ-Э-1",
+      "period": "2026-05-01",
+      "quantity": 990,
+      "source_id": "D-READINGS",
+      "status": "verified",
+      "unit": "кВт⋅ч",
+      "zone_id": "Z1"
+    },
+    {
+      "house_id": "H1",
+      "id": "R-1-1",
+      "kind": "reading",
+      "meter": "ОДПУ-Э-1",
+      "period": "2026-06-01",
+      "quantity": 984,
+      "source_id": "D-READINGS",
+      "status": "verified",
+      "unit": "кВт⋅ч",
+      "zone_id": "Z1"
+    },
+    {
+      "house_id": "H1",
+      "id": "R-1-2",
+      "kind": "reading",
+      "meter": "ОДПУ-Э-1",
+      "period": "2026-07-01",
+      "quantity": 1030,
+      "source_id": "D-READINGS",
+      "status": "verified",
+      "unit": "кВт⋅ч",
+      "zone_id": "Z1"
+    },
+    {
+      "house_id": "H1",
+      "id": "R-1-3",
+      "kind": "reading",
+      "meter": "ОДПУ-Э-1",
+      "period": "2026-08-01",
+      "quantity": 1000,
+      "source_id": "D-READINGS",
+      "status": "verified",
+      "unit": "кВт⋅ч",
+      "zone_id": "Z1"
+    },
+    {
+      "house_id": "H1",
+      "id": "R-1-4",
+      "kind": "reading",
+      "meter": "ОДПУ-Э-1",
+      "period": "2026-09-01",
+      "quantity": 998,
+      "source_id": "D-READINGS",
+      "status": "verified",
+      "unit": "кВт⋅ч",
+      "zone_id": "Z1"
+    },
+    {
+      "house_id": "H1",
+      "id": "R-1-5",
+      "kind": "reading",
+      "meter": "ОДПУ-Э-1",
+      "period": "2026-10-01",
+      "quantity": 997,
+      "source_id": "D-READINGS",
+      "status": "verified",
+      "unit": "кВт⋅ч",
+      "zone_id": "Z1"
+    },
+    {
+      "house_id": "H1",
+      "id": "R-1-6",
+      "kind": "reading",
+      "meter": "ОДПУ-Э-1",
+      "period": "2026-11-01",
+      "quantity": 991,
+      "source_id": "D-READINGS",
+      "status": "verified",
+      "unit": "кВт⋅ч",
+      "zone_id": "Z1"
+    },
+    {
+      "house_id": "H1",
+      "id": "Z2",
+      "kind": "zone",
+      "name": "Подъезд 2",
+      "resource": "electricity",
+      "unit": "кВт⋅ч"
+    },
+    {
+      "house_id": "H1",
+      "id": "R-2-0",
+      "kind": "reading",
+      "meter": "ОДПУ-Э-2",
+      "period": "2026-05-01",
+      "quantity": 1014,
+      "source_id": "D-READINGS",
+      "status": "verified",
+      "unit": "кВт⋅ч",
+      "zone_id": "Z2"
+    },
+    {
+      "house_id": "H1",
+      "id": "R-2-1",
+      "kind": "reading",
+      "meter": "ОДПУ-Э-2",
+      "period": "2026-06-01",
+      "quantity": 1051,
+      "source_id": "D-READINGS",
+      "status": "verified",
+      "unit": "кВт⋅ч",
+      "zone_id": "Z2"
+    },
+    {
+      "house_id": "H1",
+      "id": "R-2-2",
+      "kind": "reading",
+      "meter": "ОДПУ-Э-2",
+      "period": "2026-07-01",
+      "quantity": 1055,
+      "source_id": "D-READINGS",
+      "status": "verified",
+      "unit": "кВт⋅ч",
+      "zone_id": "Z2"
+    },
+    {
+      "house_id": "H1",
+      "id": "R-2-3",
+      "kind": "reading",
+      "meter": "ОДПУ-Э-2",
+      "period": "2026-08-01",
+      "quantity": 1065,
+      "source_id": "D-READINGS",
+      "status": "verified",
+      "unit": "кВт⋅ч",
+      "zone_id": "Z2"
+    },
+    {
+      "house_id": "H1",
+      "id": "R-2-4",
+      "kind": "reading",
+      "meter": "ОДПУ-Э-2",
+      "period": "2026-09-01",
+      "quantity": 1042,
+      "source_id": "D-READINGS",
+      "status": "verified",
+      "unit": "кВт⋅ч",
+      "zone_id": "Z2"
+    },
+    {
+      "house_id": "H1",
+      "id": "R-2-5",
+      "kind": "reading",
+      "meter": "ОДПУ-Э-2",
+      "period": "2026-10-01",
+      "quantity": 1013,
+      "source_id": "D-READINGS",
+      "status": "verified",
+      "unit": "кВт⋅ч",
+      "zone_id": "Z2"
+    },
+    {
+      "house_id": "H1",
+      "id": "R-2-6",
+      "kind": "reading",
+      "meter": "ОДПУ-Э-2",
+      "period": "2026-11-01",
+      "quantity": 1665,
+      "source_id": "D-READINGS",
+      "status": "verified",
+      "unit": "кВт⋅ч",
+      "zone_id": "Z2"
+    },
+    {
+      "house_id": "H1",
+      "id": "Z3",
+      "kind": "zone",
+      "name": "Подъезд 3",
+      "resource": "electricity",
+      "unit": "кВт⋅ч"
+    },
+    {
+      "house_id": "H1",
+      "id": "R-3-0",
+      "kind": "reading",
+      "meter": "ОДПУ-Э-3",
+      "period": "2026-05-01",
+      "quantity": 930,
+      "source_id": "D-READINGS",
+      "status": "verified",
+      "unit": "кВт⋅ч",
+      "zone_id": "Z3"
+    },
+    {
+      "house_id": "H1",
+      "id": "R-3-1",
+      "kind": "reading",
+      "meter": "ОДПУ-Э-3",
+      "period": "2026-06-01",
+      "quantity": 929,
+      "source_id": "D-READINGS",
+      "status": "verified",
+      "unit": "кВт⋅ч",
+      "zone_id": "Z3"
+    },
+    {
+      "house_id": "H1",
+      "id": "R-3-2",
+      "kind": "reading",
+      "meter": "ОДПУ-Э-3",
+      "period": "2026-07-01",
+      "quantity": 933,
+      "source_id": "D-READINGS",
+      "status": "verified",
+      "unit": "кВт⋅ч",
+      "zone_id": "Z3"
+    },
+    {
+      "house_id": "H1",
+      "id": "R-3-3",
+      "kind": "reading",
+      "meter": "ОДПУ-Э-3",
+      "period": "2026-08-01",
+      "quantity": 941,
+      "source_id": "D-READINGS",
+      "status": "verified",
+      "unit": "кВт⋅ч",
+      "zone_id": "Z3"
+    },
+    {
+      "house_id": "H1",
+      "id": "R-3-4",
+      "kind": "reading",
+      "meter": "ОДПУ-Э-3",
+      "period": "2026-09-01",
+      "quantity": 942,
+      "source_id": "D-READINGS",
+      "status": "verified",
+      "unit": "кВт⋅ч",
+      "zone_id": "Z3"
+    },
+    {
+      "house_id": "H1",
+      "id": "R-3-5",
+      "kind": "reading",
+      "meter": "ОДПУ-Э-3",
+      "period": "2026-10-01",
+      "quantity": null,
+      "source_id": "D-READINGS",
+      "status": "missing",
+      "unit": "кВт⋅ч",
+      "zone_id": "Z3"
+    },
+    {
+      "house_id": "H1",
+      "id": "R-3-6",
+      "kind": "reading",
+      "meter": "ОДПУ-Э-3",
+      "period": "2026-11-01",
+      "quantity": null,
+      "source_id": "D-READINGS",
+      "status": "meter_replacement_incomplete",
+      "unit": "кВт⋅ч",
+      "zone_id": "Z3"
+    },
+    {
+      "category": "lighting",
+      "date": "2026-11-11",
+      "evidence": "Осмотр: неисправен таймер, лампы 0.8 кВт, оценка лишней работы 22 ч/сутки.",
+      "house_id": "H1",
+      "id": "I-17",
+      "kind": "incident",
+      "source_id": "D-INSPECTION",
+      "status": "open",
+      "title": "Освещение подвала горит круглосуточно",
+      "zone_id": "Z2"
+    },
+    {
+      "category": "water",
+      "date": "2026-11-29",
+      "evidence": "Завтра 10:00–12:00: замена запорного крана в подвале подъезда 1.",
+      "house_id": "H1",
+      "id": "I-18",
+      "kind": "incident",
+      "source_id": "D-OUTAGE",
+      "status": "planned",
+      "title": "Плановое отключение холодной воды",
+      "zone_id": "Z1"
+    },
+    {
+      "effective_from": "2026-10-01",
+      "effective_to": "2026-11-30",
+      "house_id": "H1",
+      "id": "ACT-OLD",
+      "kind": "regulation",
+      "kopecks_per_unit": 650,
+      "resource": "electricity",
+      "scope": "common_property",
+      "source_id": "D-ACT-OLD",
+      "source_registry": "REGISTRY-DEMO",
+      "status": "effective",
+      "title": "Учебное распоряжение ACT-OLD: электроэнергия"
+    },
+    {
+      "effective_from": "2026-12-01",
+      "effective_to": null,
+      "house_id": "H1",
+      "id": "ACT-NEW",
+      "kind": "regulation",
+      "kopecks_per_unit": 715,
+      "resource": "electricity",
+      "scope": "common_property",
+      "source_id": "D-ACT-NEW",
+      "source_registry": "REGISTRY-DEMO",
+      "status": "published",
+      "title": "Учебное распоряжение ACT-NEW: электроэнергия"
+    },
+    {
+      "effective_from": "2026-12-01",
+      "effective_to": null,
+      "house_id": "H1",
+      "id": "ACT-DRAFT",
+      "kind": "regulation",
+      "kopecks_per_unit": 980,
+      "resource": "electricity",
+      "scope": "common_property",
+      "source_id": "D-ACT-DRAFT",
+      "source_registry": "NEWS-DEMO",
+      "status": "draft",
+      "title": "Учебное распоряжение ACT-DRAFT: электроэнергия"
+    },
+    {
+      "effective_from": "2026-12-01",
+      "effective_to": null,
+      "house_id": "H1",
+      "id": "ACT-FLAT",
+      "kind": "regulation",
+      "kopecks_per_unit": 900,
+      "resource": "electricity",
+      "scope": "apartments",
+      "source_id": "D-ACT-FLAT",
+      "source_registry": "REGISTRY-DEMO",
+      "status": "published",
+      "title": "Учебное распоряжение ACT-FLAT: электроэнергия"
+    },
+    {
+      "house_id": "H1",
+      "id": "REGISTRY-DEMO",
+      "kind": "registry",
+      "note": "Доверие действует только внутри синтетического стенда, не подтверждает реальное право.",
+      "title": "Реестр учебного регулятора",
+      "trusted": true
+    },
+    {
+      "house_id": "H1",
+      "id": "NEWS-DEMO",
+      "kind": "registry",
+      "title": "Учебная новостная лента",
+      "trusted": false
+    },
+    {
+      "contractor": "Мосинжпроект",
+      "days": 2,
+      "exclusions": [
+        "материалы",
+        "вывоз отходов"
+      ],
+      "house_id": "H1",
+      "id": "Q1",
+      "kind": "quote",
+      "labor_rub": 25000,
+      "materials_rub": null,
+      "source_id": "D-Q1",
+      "title": "Замена запорного крана и обвязки",
+      "warranty_months": 3
+    },
+    {
+      "contractor": "ООО «Хохлов»",
+      "days": 4,
+      "exclusions": [],
+      "house_id": "H1",
+      "id": "Q2",
+      "kind": "quote",
+      "labor_rub": 33000,
+      "materials_rub": 12000,
+      "source_id": "D-Q2",
+      "title": "Замена запорного крана и обвязки",
+      "warranty_months": 24
+    },
+    {
+      "contractor": "АО «Матвеев Чернова»",
+      "days": 7,
+      "exclusions": [],
+      "house_id": "H1",
+      "id": "Q3",
+      "kind": "quote",
+      "labor_rub": 37000,
+      "materials_rub": 14000,
+      "source_id": "D-Q3",
+      "title": "Замена запорного крана и обвязки",
+      "warranty_months": 36
+    },
+    {
+      "house_id": "H1",
+      "id": "SCOPE-1",
+      "kind": "scope",
+      "min_warranty_months": 12,
+      "required": [
+        "материалы",
+        "вывоз отходов"
+      ],
+      "source_id": "D-SCOPE",
+      "title": "Замена крана в подвале подъезда 1"
+    },
+    {
+      "available": [
+        [
+          0,
+          8
+        ],
+        [
+          24,
+          32
+        ]
+      ],
+      "busy": [
+        [
+          3,
+          4
+        ]
+      ],
+      "house_id": "H1",
+      "id": "C1",
+      "kind": "crew",
+      "name": "Бригада C1 · Ершов",
+      "skill": "plumber",
+      "source_id": "D-CALENDAR"
+    },
+    {
+      "available": [
+        [
+          2,
+          8
+        ],
+        [
+          24,
+          32
+        ]
+      ],
+      "busy": [
+        [
+          5,
+          6
+        ]
+      ],
+      "house_id": "H1",
+      "id": "C2",
+      "kind": "crew",
+      "name": "Бригада C2 · Мельникова",
+      "skill": "electrician",
+      "source_id": "D-CALENDAR"
+    },
+    {
+      "available": [
+        [
+          24,
+          32
+        ]
+      ],
+      "busy": [],
+      "house_id": "H1",
+      "id": "C3",
+      "kind": "crew",
+      "name": "Бригада C3 · Селезнева",
+      "skill": "plumber",
+      "source_id": "D-CALENDAR"
+    },
+    {
+      "deadline": 8,
+      "depends_on": [],
+      "duration": 2,
+      "house_id": "H1",
+      "id": "J1",
+      "kind": "job",
+      "ready": 1,
+      "skill": "plumber",
+      "source_id": "D-JOBS",
+      "title": "Проверка стояка"
+    },
+    {
+      "deadline": 8,
+      "depends_on": [
+        "J1"
+      ],
+      "duration": 2,
+      "house_id": "H1",
+      "id": "J2",
+      "kind": "job",
+      "ready": 1,
+      "skill": "plumber",
+      "source_id": "D-JOBS",
+      "title": "Замена крана"
+    },
+    {
+      "deadline": 8,
+      "depends_on": [],
+      "duration": 2,
+      "house_id": "H1",
+      "id": "J3",
+      "kind": "job",
+      "ready": 2,
+      "skill": "electrician",
+      "source_id": "D-JOBS",
+      "title": "Ремонт таймера подвала"
+    },
+    {
+      "deadline": 32,
+      "depends_on": [
+        "J2"
+      ],
+      "duration": 3,
+      "house_id": "H1",
+      "id": "J4",
+      "kind": "job",
+      "ready": 26,
+      "skill": "plumber",
+      "source_id": "D-JOBS",
+      "title": "Сложный ремонт после поставки"
+    },
+    {
+      "cost_rub": 60000,
+      "house_id": "H1",
+      "id": "B1",
+      "kind": "budget",
+      "mandatory": true,
+      "priority": 0,
+      "source_id": "D-BUDGET",
+      "title": "Коммунальные ресурсы общего имущества"
+    },
+    {
+      "cost_rub": 40000,
+      "house_id": "H1",
+      "id": "B2",
+      "kind": "budget",
+      "mandatory": true,
+      "priority": 0,
+      "source_id": "D-BUDGET",
+      "title": "Обязательное обслуживание лифтов"
+    },
+    {
+      "cost_rub": 30000,
+      "house_id": "H1",
+      "id": "B3",
+      "kind": "budget",
+      "mandatory": false,
+      "priority": 10,
+      "source_id": "D-BUDGET",
+      "title": "Ремонт освещения подвала"
+    },
+    {
+      "cost_rub": 20000,
+      "house_id": "H1",
+      "id": "B4",
+      "kind": "budget",
+      "mandatory": false,
+      "priority": 3,
+      "source_id": "D-BUDGET",
+      "title": "Окраска ограждения"
+    },
+    {
+      "cost_rub": 25000,
+      "house_id": "H1",
+      "id": "B5",
+      "kind": "budget",
+      "mandatory": true,
+      "priority": 0,
+      "source_id": "D-BUDGET",
+      "title": "Резерв на аварии"
+    },
+    {
+      "completion_doc": null,
+      "due": "2026-11-29",
+      "house_id": "H1",
+      "id": "DEC-1",
+      "job_id": "J2",
+      "kind": "decision",
+      "source_id": "D-MINUTES",
+      "task_status": "closed",
+      "title": "Заменить кран до конца месяца"
+    },
+    {
+      "completion_doc": "D-ROOF-ACT",
+      "due": "2026-11-29",
+      "house_id": "H1",
+      "id": "DEC-2",
+      "kind": "decision",
+      "source_id": "D-MINUTES",
+      "task_status": "closed",
+      "title": "Провести осмотр кровли"
+    },
+    {
+      "completion_doc": null,
+      "due": "2026-12-01",
+      "house_id": "H1",
+      "id": "DEC-3",
+      "job_id": "J3",
+      "kind": "decision",
+      "source_id": "D-MINUTES",
+      "task_status": "open",
+      "title": "Восстановить автоматику освещения"
+    }
+  ],
+  "schema_version": 1,
+  "seed": 42
+}

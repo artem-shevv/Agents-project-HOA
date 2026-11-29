@@ -1,0 +1,145 @@
+import asyncio
+import time
+
+import pytest
+from fastapi.testclient import TestClient
+
+from hoa.api import create_app
+from hoa.config import Settings
+from hoa.store import hash_password, uid
+
+
+class OfflineSearch:
+    """Test double only for HTTP permissions/queue; never substituted in deployment."""
+
+    def prepare(self):
+        pass
+
+
+async def queue_probe(store, search, sessions, run):
+    store.event(run["id"], "status", {"message": "test"})
+    await asyncio.sleep(0)
+    store.finish(run["id"], "HTTP queue test, not a model response")
+    store.event(run["id"], "final", {"text": "HTTP queue test, not a model response"})
+
+
+@pytest.fixture
+def client(tmp_path, dataset):
+    cfg = Settings(runtime=tmp_path / "runtime", dataset=dataset, secret="s" * 40, worker_secret="w" * 40)
+    app = create_app(cfg, OfflineSearch(), queue_probe)
+    store = app.state.store
+    store.init()
+    with store.connection() as db:
+        for id, role, house in [
+            ("manager", "manager", "H1"),
+            ("resident", "resident", "H1"),
+            ("manager2", "manager", "H2"),
+            ("resident2", "resident", "H1"),
+        ]:
+            db.execute(
+                "INSERT INTO users VALUES(?,?,?,?)", (id, hash_password("test-password-123"), role, house)
+            )
+    with TestClient(app) as result:
+        for _ in range(100):
+            if result.get("/health").json()["ready"]:
+                break
+            time.sleep(0.01)
+        yield result, store
+
+
+def auth(client, username="manager"):
+    result = client.post("/auth/login", json={"username": username, "password": "test-password-123"})
+    assert result.status_code == 200
+    return {"Authorization": "Bearer " + result.json()["token"]}
+
+
+def test_login_and_role_boundary(client):
+    http, _ = client
+    assert http.get("/overview").status_code == 401
+    assert http.post("/auth/login", json={"username": "manager", "password": "wrong"}).status_code == 401
+    resident = auth(http, "resident")
+    assert http.get("/overview", headers=resident).status_code == 403
+    assert http.get("/documents", headers=resident).status_code == 403
+    assert http.get("/records/quote", headers=resident).status_code == 403
+    assert http.post("/sessions", headers=resident, json={}).status_code == 403
+
+
+def test_tenant_document_and_data_boundary(client):
+    http, _ = client
+    other = auth(http, "manager2")
+    assert http.get("/records/quote", headers=other).json() == []
+    assert http.get("/documents/D-ACT-NEW/download", headers=other).status_code == 404
+    owner = auth(http)
+    assert http.get("/documents/D-ACT-NEW/download", headers=owner).status_code == 200
+
+
+def test_owned_sessions_queue_nonce_and_sse_replay(client):
+    http, _ = client
+    manager = auth(http)
+    other = auth(http, "manager2")
+    session = http.post("/sessions", headers=manager, json={"title": "Test"}).json()["id"]
+    body = {"session_id": session, "text": "Проверь общедомовой бюджет", "nonce": uid()}
+    first = http.post("/runs", headers=manager, json=body)
+    assert first.status_code == 202
+    run = first.json()["id"]
+    assert http.post("/runs", headers=manager, json=body).json()["id"] == run
+    assert http.post("/runs", headers=other, json={**body, "nonce": uid()}).status_code == 404
+    assert http.get(f"/runs/{run}", headers=other).status_code == 404
+    assert http.get(f"/runs/{run}/events", headers=other).status_code == 404
+    assert http.post("/internal/tick").status_code == 403
+    assert http.post("/internal/tick", headers={"X-Worker-Secret": "w" * 40}).json()["started"] == run
+    replay = http.get(f"/runs/{run}/events", headers=manager)
+    assert replay.status_code == 200
+    assert "text/event-stream" in replay.headers["content-type"]
+    assert "event: final" in replay.text and "event: end" in replay.text
+    ids = [int(line[4:]) for line in replay.text.splitlines() if line.startswith("id: ")]
+    replay_after = http.get(f"/runs/{run}/events", headers={**manager, "Last-Event-ID": str(ids[-1])})
+    assert "event: final" not in replay_after.text
+    assert "event: end" in replay_after.text
+
+
+def test_resident_notice_is_automatic_and_private(client):
+    http, _ = client
+    resident, other = auth(http, "resident"), auth(http, "resident2")
+    body = {"text": "В подвале подъезда 2 постоянно горит свет", "nonce": uid()}
+    first = http.post("/notices", headers=resident, json=body)
+    assert first.status_code == 202
+    assert http.post("/notices", headers=resident, json=body).json() == first.json()
+    assert len(http.get("/notices", headers=resident).json()) == 1
+    assert http.get("/notices", headers=other).json() == []
+    assert len(http.get("/notices", headers=auth(http)).json()) == 1
+    tick = http.post("/internal/tick", headers={"X-Worker-Secret": "w" * 40})
+    assert tick.json()["started"] == first.json()["id"]
+
+
+def test_draft_confirmation_is_role_checked_and_idempotent(client):
+    http, store = client
+    draft = store.draft(
+        "H1",
+        "manager",
+        "run-test",
+        "ticket",
+        {"title": "Тестовая заявка", "body": "Осмотр", "sources": ["D-INSPECTION"]},
+    )
+    assert store.all("SELECT * FROM tickets") == []
+    path = f"/drafts/{draft['id']}/decision"
+    assert http.post(path, headers=auth(http, "resident"), json={"approve": True}).status_code == 403
+    assert http.post(path, headers=auth(http, "manager2"), json={"approve": True}).status_code == 404
+    owner = auth(http)
+    assert http.post(path, headers=owner, json={"approve": True}).json()["status"] == "approved"
+    assert http.post(path, headers=owner, json={"approve": True}).json()["status"] == "approved"
+    assert len(store.all("SELECT * FROM tickets")) == 1
+    assert len(store.all("SELECT * FROM audit")) == 1
+
+
+def test_queue_serializes_same_session_and_stale_runs_fail(client):
+    http, store = client
+    headers = auth(http)
+    session = http.post("/sessions", headers=headers, json={}).json()["id"]
+    ids = [store.enqueue("manager", session, "Проверь бюджет", uid()) for _ in range(2)]
+    assert store.claim()["id"] == ids[0]
+    assert store.claim() is None
+    with store.connection() as db:
+        db.execute("UPDATE runs SET lease=0 WHERE id=?", (ids[0],))
+    assert store.claim()["id"] == ids[1]
+    assert store.one("SELECT status FROM runs WHERE id=?", (ids[0],))["status"] == "failed"

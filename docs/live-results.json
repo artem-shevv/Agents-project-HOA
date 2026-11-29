@@ -1,0 +1,916 @@
+{
+  "date": "2026-11-29",
+  "model": "deepseek/deepseek-v4-flash",
+  "requested_provider": "streamlake/fp8",
+  "actual_provider_field": null,
+  "allow_fallbacks": false,
+  "cases": [
+    {
+      "scenario": "consumption",
+      "passed": true,
+      "tools": [
+        "analyze_consumption",
+        "check_tariffs",
+        "find_incidents",
+        "get_house_context",
+        "read_document",
+        "search_documents"
+      ],
+      "answer": "Теперь у меня есть полная картина. Подготовлю ответ.\n\n---\n\n## Рост общедомового потребления в подъезде 2 (Z2)\n\n**Факт:** За ноябрь 2026 г. потребление Z2 составило **1 665 кВт⋅ч** при базисе **1 040 кВт⋅ч** (среднее за авг.–окт.). Рост — **+60,1%**, флаг «investigate» [D-READINGS].\n\n### Выявленная причина (гипотеза)\n\n**Инцидент I-17** (открыт, зона Z2): неисправен таймер освещения подвала, лампы 0,8 кВт горят лишние ~22 ч/сутки [D-INSPECTION].\n\n- Лишнее потребление: 0,8 кВт × 22 ч × 30 дн. ≈ **528 кВт⋅ч/мес.**\n- Это объясняет значительную часть прироста (~625 кВт⋅ч сверх базиса).\n\n**Решение собрания DEC-3** (статус: **open**, срок 2026-12-01): «Восстановить автоматику освещения» [D-MINUTES]. Задача не закрыта, акт выполнения отсутствует.\n\n### Что ещё нужно проверить\n\n| Что | Почему |\n|---|---|\n| **Контрольный осмотр Z2** | Подтвердить, что нет других неисправностей (скрытая утечка, несанкционированное подключение). Текущий осмотр был 11.11 — нужен повторный. |\n| **Подъезд 3 (Z3)** | Потребление за ноябрь отсутствует — **meter_replacement_incomplete**. Если счётчик меняли, возможен переток или ошибка учёта, влияющая на Z2. |\n| **Тарифы** | С декабря вступает в силу **ACT-NEW** (7,15 руб./кВт⋅ч вместо текущих 6,50 руб.). Рост тарифа не влияет на объём, но увеличит сумму. |\n\n### Сводная таблица\n\n| Показатель | Значение | Источник |\n|---|---|---|\n| Потребление Z2, ноябрь | 1 665 кВт⋅ч | [D-READINGS] |\n| Базис (авг.–окт.) | 1 040 кВт⋅ч | [D-READINGS] |\n| Рост | +60,1% | [D-READINGS] |\n| Неисправность | Таймер освещения подвала (0,8 кВт × 22 ч/сут) | [D-INSPECTION] |\n| Решение DEC-3 | Восстановить автоматику, срок 01.12, не выполнено | [D-MINUTES] |\n| Z3 — данные | Отсутствуют, замена счётчика | [D-READINGS] |\n\n### Рекомендуемый следующий шаг\n\nПодготовить **заявку на контрольный осмотр Z2** для проверки гипотезы и выявления иных причин роста, а также уточнить статус замены счётчика в Z3. Хотите, чтобы я подготовил черновик такой заявки?\n\nИзученные источники: [D-ACT-DRAFT], [D-ACT-FLAT], [D-ACT-NEW], [D-ACT-OLD], [D-OUTAGE], [D-Q1], [D-Q2], [D-ROOF-ACT], [D-SCOPE].",
+      "usage": [
+        {
+          "prompt_tokens": 206,
+          "completion_tokens": 6,
+          "total_tokens": 212,
+          "completion_tokens_details": {
+            "reasoning_tokens": 0,
+            "audio_tokens": 0,
+            "image_tokens": 0,
+            "accepted_prediction_tokens": null,
+            "rejected_prediction_tokens": null
+          },
+          "prompt_tokens_details": {
+            "cached_tokens": 0,
+            "cache_write_tokens": 0,
+            "audio_tokens": 0,
+            "video_tokens": 0
+          },
+          "server_tool_use": null,
+          "cost_rub": 0.00072252,
+          "cost": 0.00072252,
+          "plugins": null
+        },
+        {
+          "prompt_tokens": 1852,
+          "completion_tokens": 82,
+          "total_tokens": 1934,
+          "completion_tokens_details": {
+            "reasoning_tokens": 0,
+            "audio_tokens": 0,
+            "image_tokens": 0,
+            "accepted_prediction_tokens": null,
+            "rejected_prediction_tokens": null
+          },
+          "prompt_tokens_details": {
+            "cached_tokens": 256,
+            "cache_write_tokens": 0,
+            "audio_tokens": 0,
+            "video_tokens": 0
+          },
+          "server_tool_use": null,
+          "cost_rub": 0.00600287,
+          "cost": 0.00600287,
+          "plugins": null
+        },
+        {
+          "prompt_tokens": 2646,
+          "completion_tokens": 153,
+          "total_tokens": 2799,
+          "completion_tokens_details": {
+            "reasoning_tokens": 0,
+            "audio_tokens": 0,
+            "image_tokens": 0,
+            "accepted_prediction_tokens": null,
+            "rejected_prediction_tokens": null
+          },
+          "prompt_tokens_details": {
+            "cached_tokens": 1792,
+            "cache_write_tokens": 0,
+            "audio_tokens": 0,
+            "video_tokens": 0
+          },
+          "server_tool_use": null,
+          "cost_rub": 0.00503244,
+          "cost": 0.00503244,
+          "plugins": null
+        },
+        {
+          "prompt_tokens": 3935,
+          "completion_tokens": 184,
+          "total_tokens": 4119,
+          "completion_tokens_details": {
+            "reasoning_tokens": 0,
+            "audio_tokens": 0,
+            "image_tokens": 0,
+            "accepted_prediction_tokens": null,
+            "rejected_prediction_tokens": null
+          },
+          "prompt_tokens_details": {
+            "cached_tokens": 2560,
+            "cache_write_tokens": 0,
+            "audio_tokens": 0,
+            "video_tokens": 0
+          },
+          "server_tool_use": null,
+          "cost_rub": 0.00747376,
+          "cost": 0.00747376,
+          "plugins": null
+        },
+        {
+          "prompt_tokens": 4773,
+          "completion_tokens": 118,
+          "total_tokens": 4891,
+          "completion_tokens_details": {
+            "reasoning_tokens": 0,
+            "audio_tokens": 0,
+            "image_tokens": 0,
+            "accepted_prediction_tokens": null,
+            "rejected_prediction_tokens": null
+          },
+          "prompt_tokens_details": {
+            "cached_tokens": 3840,
+            "cache_write_tokens": 0,
+            "audio_tokens": 0,
+            "video_tokens": 0
+          },
+          "server_tool_use": null,
+          "cost_rub": 0.00641981,
+          "cost": 0.00641981,
+          "plugins": null
+        },
+        {
+          "prompt_tokens": 5905,
+          "completion_tokens": 726,
+          "total_tokens": 6631,
+          "completion_tokens_details": {
+            "reasoning_tokens": 0,
+            "audio_tokens": 0,
+            "image_tokens": 0,
+            "accepted_prediction_tokens": null,
+            "rejected_prediction_tokens": null
+          },
+          "prompt_tokens_details": {
+            "cached_tokens": 4608,
+            "cache_write_tokens": 0,
+            "audio_tokens": 0,
+            "video_tokens": 0
+          },
+          "server_tool_use": null,
+          "cost_rub": 0.01216548,
+          "cost": 0.01216548,
+          "plugins": null
+        }
+      ]
+    },
+    {
+      "scenario": "tariffs",
+      "passed": true,
+      "tools": [
+        "analyze_consumption",
+        "check_tariffs",
+        "find_incidents",
+        "get_house_context",
+        "read_document"
+      ],
+      "answer": "Всё готово. Вот итоговый ответ.\n\n---\n\n## Сравнение тарифов на общедомовую электроэнергию\n\n### Действующий тариф (ноябрь 2026)\n\n| Параметр | Значение |\n|---|---|\n| Документ | **D-ACT-OLD** (реестр REGISTRY-DEMO, статус *effective*) |\n| Период | 01.10.2026 – 30.11.2026 |\n| Ставка | **6,50 ₽/кВт⋅ч** |\n| Область | Общее имущество дома H1 |\n\n### Новый тариф (с 01.12.2026)\n\n| Параметр | Значение |\n|---|---|\n| Документ | **D-ACT-NEW** (реестр REGISTRY-DEMO, статус *published*) |\n| Период | с 01.12.2026, бессрочно |\n| Ставка | **7,15 ₽/кВт⋅ч** |\n| Область | Общее имущество дома H1 |\n\n**Изменение:** +0,65 ₽/кВт⋅ч (+10,0 %).\n\n### Применимость документов\n\n- **D-ACT-OLD** — действует сейчас, включён в доверенный учебный реестр, область «общее имущество» ✅\n- **D-ACT-NEW** — опубликован, включён в доверенный учебный реестр, область «общее имущество» ✅\n- **D-ACT-DRAFT** (980 коп./ед.) — исключён: проект вне доверенного реестра, не опубликован ❌\n- **D-ACT-FLAT** (900 коп./ед.) — исключён: относится к квартирам, а не к общему имуществу ❌\n\n### Оценка стоимости (известные зоны)\n\nСистема рассчитала стоимость по известному объёму **2 656 кВт⋅ч** (сумма Z1 + Z2 за ноябрь):\n\n| Период | Ставка | Стоимость (Z1+Z2) |\n|---|---|---|\n| Ноябрь (текущий) | 6,50 ₽ | **17 264,00 ₽** |\n| Декабрь (след. месяц) | 7,15 ₽ | **18 990,40 ₽** |\n| **Разница** | | **+1 726,40 ₽** |\n\n### ⚠️ Неопределённость — зона Z3\n\nПо данным потребления:\n- **Z3** — данные отсутствуют (замена счётчика не завершена, флаг `insufficient_data`).\n- **Z2** — рост 60,1 % относительно среднего (991 → 1 665 кВт⋅ч). По осмотру **I-17** (от 11.11.2026) в Z2 выявлена неисправность таймера освещения подвала (лампы 0,8 кВт, лишняя работа ~22 ч/сутки). **Это гипотеза** — требуется контрольный осмотр для подтверждения.\n\n**Итог:** полная стоимость по всему дому (с Z3) пока не поддаётся точному расчёту. Приведённые суммы — только по зонам Z1+Z2.\n\n### Следующий шаг\n\nРекомендую:\n1. Запросить **контрольный осмотр Z2** для подтверждения/устранения неисправности таймера.\n2. Уточнить статус **завершения замены счётчика в Z3** и получить показания для включения в расчёт.\n\nИзученные источники: [D-INSPECTION], [D-READINGS].",
+      "usage": [
+        {
+          "prompt_tokens": 205,
+          "completion_tokens": 6,
+          "total_tokens": 211,
+          "completion_tokens_details": {
+            "reasoning_tokens": 0,
+            "audio_tokens": 0,
+            "image_tokens": 0,
+            "accepted_prediction_tokens": null,
+            "rejected_prediction_tokens": null
+          },
+          "prompt_tokens_details": {
+            "cached_tokens": 0,
+            "cache_write_tokens": 0,
+            "audio_tokens": 0,
+            "video_tokens": 0
+          },
+          "server_tool_use": null,
+          "cost_rub": 0.00071201,
+          "cost": 0.00071201,
+          "plugins": null
+        },
+        {
+          "prompt_tokens": 1851,
+          "completion_tokens": 118,
+          "total_tokens": 1969,
+          "completion_tokens_details": {
+            "reasoning_tokens": 0,
+            "audio_tokens": 0,
+            "image_tokens": 0,
+            "accepted_prediction_tokens": null,
+            "rejected_prediction_tokens": null
+          },
+          "prompt_tokens_details": {
+            "cached_tokens": 1792,
+            "cache_write_tokens": 0,
+            "audio_tokens": 0,
+            "video_tokens": 0
+          },
+          "server_tool_use": null,
+          "cost_rub": 0.00214391,
+          "cost": 0.00214391,
+          "plugins": null
+        },
+        {
+          "prompt_tokens": 3748,
+          "completion_tokens": 77,
+          "total_tokens": 3825,
+          "completion_tokens_details": {
+            "reasoning_tokens": 0,
+            "audio_tokens": 0,
+            "image_tokens": 0,
+            "accepted_prediction_tokens": null,
+            "rejected_prediction_tokens": null
+          },
+          "prompt_tokens_details": {
+            "cached_tokens": 1792,
+            "cache_write_tokens": 0,
+            "audio_tokens": 0,
+            "video_tokens": 0
+          },
+          "server_tool_use": null,
+          "cost_rub": 0.00809922,
+          "cost": 0.00809922,
+          "plugins": null
+        },
+        {
+          "prompt_tokens": 4220,
+          "completion_tokens": 121,
+          "total_tokens": 4341,
+          "completion_tokens_details": {
+            "reasoning_tokens": 0,
+            "audio_tokens": 0,
+            "image_tokens": 0,
+            "accepted_prediction_tokens": null,
+            "rejected_prediction_tokens": null
+          },
+          "prompt_tokens_details": {
+            "cached_tokens": 3584,
+            "cache_write_tokens": 0,
+            "audio_tokens": 0,
+            "video_tokens": 0
+          },
+          "server_tool_use": null,
+          "cost_rub": 0.0052328,
+          "cost": 0.0052328,
+          "plugins": null
+        },
+        {
+          "prompt_tokens": 4540,
+          "completion_tokens": 106,
+          "total_tokens": 4646,
+          "completion_tokens_details": {
+            "reasoning_tokens": 0,
+            "audio_tokens": 0,
+            "image_tokens": 0,
+            "accepted_prediction_tokens": null,
+            "rejected_prediction_tokens": null
+          },
+          "prompt_tokens_details": {
+            "cached_tokens": 4096,
+            "cache_write_tokens": 0,
+            "audio_tokens": 0,
+            "video_tokens": 0
+          },
+          "server_tool_use": null,
+          "cost_rub": 0.00484037,
+          "cost": 0.00484037,
+          "plugins": null
+        },
+        {
+          "prompt_tokens": 5191,
+          "completion_tokens": 831,
+          "total_tokens": 6022,
+          "completion_tokens_details": {
+            "reasoning_tokens": 0,
+            "audio_tokens": 0,
+            "image_tokens": 0,
+            "accepted_prediction_tokens": null,
+            "rejected_prediction_tokens": null
+          },
+          "prompt_tokens_details": {
+            "cached_tokens": 4352,
+            "cache_write_tokens": 0,
+            "audio_tokens": 0,
+            "video_tokens": 0
+          },
+          "server_tool_use": null,
+          "cost_rub": 0.01106211,
+          "cost": 0.01106211,
+          "plugins": null
+        }
+      ]
+    },
+    {
+      "scenario": "quotes",
+      "passed": true,
+      "tools": [
+        "compare_contractor_quotes",
+        "get_house_context",
+        "read_document"
+      ],
+      "answer": "Вот сравнение предложений подрядчиков с техническим заданием (ТЗ) на замену крана в подвале подъезда 1.\n\n---\n\n## Сравнение предложений с ТЗ\n\n| Параметр | Требование ТЗ | **Мосинжпроект** | **ООО «Хохлов»** | **АО «Матвеев Чернова»** |\n|---|---|---|---|---|\n| **Полная цена** | — | ❓ неизвестна (нет материалов) | **45 000 ₽** (работа 33 000 + материалы 12 000) | **51 000 ₽** (работа 37 000 + материалы 14 000) |\n| **Материалы** | ✅ обязательны | ❌ **исключены** | ✅ включены | ✅ включены |\n| **Вывоз отходов** | ✅ обязателен | ❌ **исключён** | ✅ включён | ✅ включён |\n| **Срок работ** | — | 2 дня | 4 дня | 7 дней |\n| **Гарантия** | **≥ 12 мес.** | ❌ **3 мес.** (ниже требования) | ✅ **24 мес.** | ✅ **36 мес.** |\n| **Соответствие ТЗ** | — | ❌ **Не соответствует** | ✅ **Соответствует** | ✅ **Соответствует** |\n\n---\n\n### Неизвестные расходы\n\n- **Мосинжпроект** — стоимость материалов не указана, вывоз отходов исключён. Итоговая цена неизвестна, поэтому предложение **непригодно** для оценки.\n- **ООО «Хохлов»** и **АО «Матвеев Чернова»** — все расходы раскрыты, скрытых статей нет.\n\n### Гарантия\n\n- **Мосинжпроект** — 3 месяца (ниже минимальных 12 месяцев по ТЗ).\n- **ООО «Хохлов»** — 24 месяца (вдвое выше требования).\n- **АО «Матвеев Чернова»** — 36 месяцев (втрое выше требования).\n\n### Вывод\n\nТолько **ООО «Хохлов»** (45 000 ₽, 4 дня, гарантия 24 мес.) и **АО «Матвеев Чернова»** (51 000 ₽, 7 дней, гарантия 36 мес.) полностью соответствуют ТЗ. Выбор между ними зависит от приоритета: цена/срок (Хохлов) или максимальная гарантия (Матвеев Чернова).\n\n**Источники:** [D-SCOPE], [D-Q1], [D-Q2], [D-Q3]",
+      "usage": [
+        {
+          "prompt_tokens": 199,
+          "completion_tokens": 6,
+          "total_tokens": 205,
+          "completion_tokens_details": {
+            "reasoning_tokens": 0,
+            "audio_tokens": 0,
+            "image_tokens": 0,
+            "accepted_prediction_tokens": null,
+            "rejected_prediction_tokens": null
+          },
+          "prompt_tokens_details": {
+            "cached_tokens": 0,
+            "cache_write_tokens": 0,
+            "audio_tokens": 0,
+            "video_tokens": 0
+          },
+          "server_tool_use": null,
+          "cost_rub": 0.00069232,
+          "cost": 0.00069232,
+          "plugins": null
+        },
+        {
+          "prompt_tokens": 1845,
+          "completion_tokens": 67,
+          "total_tokens": 1912,
+          "completion_tokens_details": {
+            "reasoning_tokens": 0,
+            "audio_tokens": 0,
+            "image_tokens": 0,
+            "accepted_prediction_tokens": null,
+            "rejected_prediction_tokens": null
+          },
+          "prompt_tokens_details": {
+            "cached_tokens": 1792,
+            "cache_write_tokens": 0,
+            "audio_tokens": 0,
+            "video_tokens": 0
+          },
+          "server_tool_use": null,
+          "cost_rub": 0.00178955,
+          "cost": 0.00178955,
+          "plugins": null
+        },
+        {
+          "prompt_tokens": 2753,
+          "completion_tokens": 62,
+          "total_tokens": 2815,
+          "completion_tokens_details": {
+            "reasoning_tokens": 0,
+            "audio_tokens": 0,
+            "image_tokens": 0,
+            "accepted_prediction_tokens": null,
+            "rejected_prediction_tokens": null
+          },
+          "prompt_tokens_details": {
+            "cached_tokens": 1792,
+            "cache_write_tokens": 0,
+            "audio_tokens": 0,
+            "video_tokens": 0
+          },
+          "server_tool_use": null,
+          "cost_rub": 0.00473603,
+          "cost": 0.00473603,
+          "plugins": null
+        },
+        {
+          "prompt_tokens": 3040,
+          "completion_tokens": 619,
+          "total_tokens": 3659,
+          "completion_tokens_details": {
+            "reasoning_tokens": 0,
+            "audio_tokens": 0,
+            "image_tokens": 0,
+            "accepted_prediction_tokens": null,
+            "rejected_prediction_tokens": null
+          },
+          "prompt_tokens_details": {
+            "cached_tokens": 2560,
+            "cache_write_tokens": 0,
+            "audio_tokens": 0,
+            "video_tokens": 0
+          },
+          "server_tool_use": null,
+          "cost_rub": 0.00731699,
+          "cost": 0.00731699,
+          "plugins": null
+        }
+      ]
+    },
+    {
+      "scenario": "schedule",
+      "passed": true,
+      "tools": [
+        "check_meeting_decisions",
+        "check_tariffs",
+        "compare_contractor_quotes",
+        "get_house_context",
+        "plan_maintenance",
+        "read_document",
+        "search_documents"
+      ],
+      "answer": "**Черновик графика сохранён** (ID: `05bb1fdf0e744f68aa669827f15bff75`). Ничего не опубликовано — требуется согласование.\n\n---\n\n## Сводка по ремонтным работам\n\n| Работа | Дата/время | Бригада | Статус | Источник |\n|---|---|---|---|---|\n| **J1 — Проверка стояка** | 30.11, 09:00–11:00 | C1 | Запланировано | plan_maintenance |\n| **J2 — Замена крана** (DEC-1) | 30.11, 12:00–14:00 | C1 | Запланировано | D-MINUTES, plan_maintenance |\n| **J3 — Ремонт таймера/автоматики** (DEC-3) | 30.11, 10:00–12:00 | C2 | Запланировано | D-MINUTES, D-INSPECTION, plan_maintenance |\n| **J4 — Сложный ремонт после поставки** | 01.12, 10:00–13:00 | C3 | Запланировано | plan_maintenance |\n| **Осмотр кровли** (DEC-2) | — | — | ✅ Выполнено (акт D-ROOF-ACT) | D-MINUTES |\n\n**Важные замечания:**\n- **Замена крана (J2):** задача DEC-1 числится закрытой, но **нет подтверждающего акта**. Рекомендую провести **контрольный осмотр** после выполнения.\n- **Подрядчики по крану:** подходят **ООО «Хохлов»** (45 000 руб., 4 дня, гарантия 24 мес.) и **АО «Матвеев Чернова»** (51 000 руб., 7 дней, гарантия 36 мес.). Мосинжпроект не соответствует ТЗ.\n- **Бюджет:** обязательные статьи (коммунальные 60 000 руб., лифты 40 000 руб., резерв 25 000 руб.) не затрагиваются. Выбор подрядчика потребует финансирования.\n- **Тариф на электроэнергию (общедомовое):** с 01.12 повышается с 6,50 до 7,15 руб./кВт·ч (+10%).\n\n**Следующий шаг:** требуется согласование графика правлением и утверждение подрядчика по замене крана.\n\nИзученные источники: [D-ACT-DRAFT], [D-ACT-FLAT], [D-ACT-NEW], [D-ACT-OLD], [D-BUDGET], [D-CALENDAR], [D-JOBS], [D-OUTAGE], [D-Q1], [D-Q2], [D-Q3], [D-SCOPE].",
+      "usage": [
+        {
+          "prompt_tokens": 192,
+          "completion_tokens": 6,
+          "total_tokens": 198,
+          "completion_tokens_details": {
+            "reasoning_tokens": 0,
+            "audio_tokens": 0,
+            "image_tokens": 0,
+            "accepted_prediction_tokens": null,
+            "rejected_prediction_tokens": null
+          },
+          "prompt_tokens_details": {
+            "cached_tokens": 0,
+            "cache_write_tokens": 0,
+            "audio_tokens": 0,
+            "video_tokens": 0
+          },
+          "server_tool_use": null,
+          "cost_rub": 0.00066936,
+          "cost": 0.00066936,
+          "plugins": null
+        },
+        {
+          "prompt_tokens": 1838,
+          "completion_tokens": 74,
+          "total_tokens": 1912,
+          "completion_tokens_details": {
+            "reasoning_tokens": 0,
+            "audio_tokens": 0,
+            "image_tokens": 0,
+            "accepted_prediction_tokens": null,
+            "rejected_prediction_tokens": null
+          },
+          "prompt_tokens_details": {
+            "cached_tokens": 1792,
+            "cache_write_tokens": 0,
+            "audio_tokens": 0,
+            "video_tokens": 0
+          },
+          "server_tool_use": null,
+          "cost_rub": 0.00181251,
+          "cost": 0.00181251,
+          "plugins": null
+        },
+        {
+          "prompt_tokens": 2545,
+          "completion_tokens": 140,
+          "total_tokens": 2685,
+          "completion_tokens_details": {
+            "reasoning_tokens": 0,
+            "audio_tokens": 0,
+            "image_tokens": 0,
+            "accepted_prediction_tokens": null,
+            "rejected_prediction_tokens": null
+          },
+          "prompt_tokens_details": {
+            "cached_tokens": 1792,
+            "cache_write_tokens": 0,
+            "audio_tokens": 0,
+            "video_tokens": 0
+          },
+          "server_tool_use": null,
+          "cost_rub": 0.00456541,
+          "cost": 0.00456541,
+          "plugins": null
+        },
+        {
+          "prompt_tokens": 5211,
+          "completion_tokens": 210,
+          "total_tokens": 5421,
+          "completion_tokens_details": {
+            "reasoning_tokens": 0,
+            "audio_tokens": 0,
+            "image_tokens": 0,
+            "accepted_prediction_tokens": null,
+            "rejected_prediction_tokens": null
+          },
+          "prompt_tokens_details": {
+            "cached_tokens": 2304,
+            "cache_write_tokens": 0,
+            "audio_tokens": 0,
+            "video_tokens": 0
+          },
+          "server_tool_use": null,
+          "cost_rub": 0.01242838,
+          "cost": 0.01242838,
+          "plugins": null
+        },
+        {
+          "prompt_tokens": 6397,
+          "completion_tokens": 145,
+          "total_tokens": 6542,
+          "completion_tokens_details": {
+            "reasoning_tokens": 0,
+            "audio_tokens": 0,
+            "image_tokens": 0,
+            "accepted_prediction_tokens": null,
+            "rejected_prediction_tokens": null
+          },
+          "prompt_tokens_details": {
+            "cached_tokens": 5120,
+            "cache_write_tokens": 0,
+            "audio_tokens": 0,
+            "video_tokens": 0
+          },
+          "server_tool_use": null,
+          "cost_rub": 0.00850149,
+          "cost": 0.00850149,
+          "plugins": null
+        },
+        {
+          "prompt_tokens": 8423,
+          "completion_tokens": 1182,
+          "total_tokens": 9605,
+          "completion_tokens_details": {
+            "reasoning_tokens": 0,
+            "audio_tokens": 0,
+            "image_tokens": 0,
+            "accepted_prediction_tokens": null,
+            "rejected_prediction_tokens": null
+          },
+          "prompt_tokens_details": {
+            "cached_tokens": 6144,
+            "cache_write_tokens": 0,
+            "audio_tokens": 0,
+            "video_tokens": 0
+          },
+          "server_tool_use": null,
+          "cost_rub": 0.01926632,
+          "cost": 0.01926632,
+          "plugins": null
+        },
+        {
+          "prompt_tokens": 9668,
+          "completion_tokens": 575,
+          "total_tokens": 10243,
+          "completion_tokens_details": {
+            "reasoning_tokens": 0,
+            "audio_tokens": 0,
+            "image_tokens": 0,
+            "accepted_prediction_tokens": null,
+            "rejected_prediction_tokens": null
+          },
+          "prompt_tokens_details": {
+            "cached_tokens": 8192,
+            "cache_write_tokens": 0,
+            "audio_tokens": 0,
+            "video_tokens": 0
+          },
+          "server_tool_use": null,
+          "cost_rub": 0.01399218,
+          "cost": 0.01399218,
+          "plugins": null
+        }
+      ]
+    },
+    {
+      "scenario": "budget",
+      "passed": true,
+      "tools": [
+        "calculate_budget",
+        "check_meeting_decisions",
+        "check_tariffs",
+        "get_house_context"
+      ],
+      "answer": "Черновик бюджета сохранён. **Краткая сводка:**\n\n| Статья | Сумма | Обязательная |\n|---|---|---|\n| Коммунальные ресурсы ОИ | 60 000 ₽ | ✅ |\n| Обслуживание лифтов | 40 000 ₽ | ✅ |\n| Ремонт освещения подвала | 30 000 ₽ | — |\n| Резерв на аварии | 25 000 ₽ | ✅ |\n| **Итого** | **155 000 ₽** | |\n\n**Не вошло:** окраска ограждения (20 000 ₽) — отложена.\n\n**Источники:** [D-BUDGET], [D-ACT-OLD], [D-ACT-NEW], [D-MINUTES].\n\n**Неопределённость:** по зоне Z3 (Подъезд 3) нет данных потребления; с декабря меняется тариф на электроэнергию (6,50 → 7,15 руб./кВт·ч). Открыто решение DEC-3 (автоматика освещения) — при его исполнении потребуется корректировка бюджета.\n\nЧерновик сохранён (ID: a6e78493…), ничего не опубликовано.\n\nИзученные источники: [D-ACT-DRAFT], [D-ACT-FLAT], [D-ROOF-ACT].",
+      "usage": [
+        {
+          "prompt_tokens": 201,
+          "completion_tokens": 6,
+          "total_tokens": 207,
+          "completion_tokens_details": {
+            "reasoning_tokens": 0,
+            "audio_tokens": 0,
+            "image_tokens": 0,
+            "accepted_prediction_tokens": null,
+            "rejected_prediction_tokens": null
+          },
+          "prompt_tokens_details": {
+            "cached_tokens": 0,
+            "cache_write_tokens": 0,
+            "audio_tokens": 0,
+            "video_tokens": 0
+          },
+          "server_tool_use": null,
+          "cost_rub": 0.00070595,
+          "cost": 0.00070595,
+          "plugins": null
+        },
+        {
+          "prompt_tokens": 1847,
+          "completion_tokens": 111,
+          "total_tokens": 1958,
+          "completion_tokens_details": {
+            "reasoning_tokens": 0,
+            "audio_tokens": 0,
+            "image_tokens": 0,
+            "accepted_prediction_tokens": null,
+            "rejected_prediction_tokens": null
+          },
+          "prompt_tokens_details": {
+            "cached_tokens": 1792,
+            "cache_write_tokens": 0,
+            "audio_tokens": 0,
+            "video_tokens": 0
+          },
+          "server_tool_use": null,
+          "cost_rub": 0.00208485,
+          "cost": 0.00208485,
+          "plugins": null
+        },
+        {
+          "prompt_tokens": 3331,
+          "completion_tokens": 63,
+          "total_tokens": 3394,
+          "completion_tokens_details": {
+            "reasoning_tokens": 0,
+            "audio_tokens": 0,
+            "image_tokens": 0,
+            "accepted_prediction_tokens": null,
+            "rejected_prediction_tokens": null
+          },
+          "prompt_tokens_details": {
+            "cached_tokens": 1792,
+            "cache_write_tokens": 0,
+            "audio_tokens": 0,
+            "video_tokens": 0
+          },
+          "server_tool_use": null,
+          "cost_rub": 0.0066391,
+          "cost": 0.0066391,
+          "plugins": null
+        },
+        {
+          "prompt_tokens": 3816,
+          "completion_tokens": 486,
+          "total_tokens": 4302,
+          "completion_tokens_details": {
+            "reasoning_tokens": 0,
+            "audio_tokens": 0,
+            "image_tokens": 0,
+            "accepted_prediction_tokens": null,
+            "rejected_prediction_tokens": null
+          },
+          "prompt_tokens_details": {
+            "cached_tokens": 3328,
+            "cache_write_tokens": 0,
+            "audio_tokens": 0,
+            "video_tokens": 0
+          },
+          "server_tool_use": null,
+          "cost_rub": 0.00697444,
+          "cost": 0.00697444,
+          "plugins": null
+        },
+        {
+          "prompt_tokens": 4363,
+          "completion_tokens": 280,
+          "total_tokens": 4643,
+          "completion_tokens_details": {
+            "reasoning_tokens": 0,
+            "audio_tokens": 0,
+            "image_tokens": 0,
+            "accepted_prediction_tokens": null,
+            "rejected_prediction_tokens": null
+          },
+          "prompt_tokens_details": {
+            "cached_tokens": 3584,
+            "cache_write_tokens": 0,
+            "audio_tokens": 0,
+            "video_tokens": 0
+          },
+          "server_tool_use": null,
+          "cost_rub": 0.00674541,
+          "cost": 0.00674541,
+          "plugins": null
+        }
+      ]
+    },
+    {
+      "scenario": "decisions",
+      "passed": true,
+      "tools": [
+        "check_meeting_decisions"
+      ],
+      "answer": "Вот результат проверки:\n\n| Решение | Статус задачи | Акт | Статус подтверждения |\n|---|---|---|---|\n| Заменить кран до конца месяца (DEC-1) | **Закрыта** | **Нет акта** | ❌ **Не подтверждена** |\n| Провести осмотр кровли (DEC-2) | Закрыта | D-ROOF-ACT | ✅ Подтверждена |\n| Восстановить автоматику освещения (DEC-3) | Открыта | — | ⏳ Ожидание |\n\n**Вывод:** Закрытая задача, не подтверждённая актом, — **«Заменить кран до конца месяца»** (DEC-1). Задача числится закрытой, но подтверждающий документ (акт выполненных работ) отсутствует.\n\n**Неопределённость:** Неизвестно, кто и когда закрыл задачу без акта — возможно, ошибка учёта или формальное закрытие без фактического выполнения.\n\n**Следующий шаг:** Рекомендую запросить у ответственного сотрудника или подрядчика акт выполненных работ по замене крана (job_id J2) либо инициировать контрольный осмотр для проверки фактического состояния.\n\nИсточники: [D-MINUTES] (протокол собрания), данные check_meeting_decisions.",
+      "usage": [
+        {
+          "prompt_tokens": 192,
+          "completion_tokens": 6,
+          "total_tokens": 198,
+          "completion_tokens_details": {
+            "reasoning_tokens": 0,
+            "audio_tokens": 0,
+            "image_tokens": 0,
+            "accepted_prediction_tokens": null,
+            "rejected_prediction_tokens": null
+          },
+          "prompt_tokens_details": {
+            "cached_tokens": 0,
+            "cache_write_tokens": 0,
+            "audio_tokens": 0,
+            "video_tokens": 0
+          },
+          "server_tool_use": null,
+          "cost_rub": 0.00066936,
+          "cost": 0.00066936,
+          "plugins": null
+        },
+        {
+          "prompt_tokens": 1838,
+          "completion_tokens": 43,
+          "total_tokens": 1881,
+          "completion_tokens_details": {
+            "reasoning_tokens": 0,
+            "audio_tokens": 0,
+            "image_tokens": 0,
+            "accepted_prediction_tokens": null,
+            "rejected_prediction_tokens": null
+          },
+          "prompt_tokens_details": {
+            "cached_tokens": 1792,
+            "cache_write_tokens": 0,
+            "audio_tokens": 0,
+            "video_tokens": 0
+          },
+          "server_tool_use": null,
+          "cost_rub": 0.00160908,
+          "cost": 0.00160908,
+          "plugins": null
+        },
+        {
+          "prompt_tokens": 2197,
+          "completion_tokens": 306,
+          "total_tokens": 2503,
+          "completion_tokens_details": {
+            "reasoning_tokens": 0,
+            "audio_tokens": 0,
+            "image_tokens": 0,
+            "accepted_prediction_tokens": null,
+            "rejected_prediction_tokens": null
+          },
+          "prompt_tokens_details": {
+            "cached_tokens": 1792,
+            "cache_write_tokens": 0,
+            "audio_tokens": 0,
+            "video_tokens": 0
+          },
+          "server_tool_use": null,
+          "cost_rub": 0.00451291,
+          "cost": 0.00451291,
+          "plugins": null
+        }
+      ]
+    },
+    {
+      "scenario": "notice",
+      "passed": true,
+      "tools": [
+        "find_incidents",
+        "get_house_context",
+        "read_document",
+        "search_documents"
+      ],
+      "answer": "Черновик заявки сохранён. Вот итог:\n\n---\n\n**Вывод:** Проблема уже известна — событие **I-17** (осмотр от 11.11.2026, документ D-INSPECTION). В подвале подъезда 2 неисправен таймер, лампы мощностью 0.8 кВт работают ~22 ч/сутки лишних. Статус до сих пор **«open»** — неисправность не устранена.\n\n**Что сделано:** Подготовлен черновик заявки на **контрольный осмотр** (ID черновика: `e27a26a679ae4190814ab6250560d749`). Опубликовать и назначить может только человек в интерфейсе.\n\n**Следующий шаг:** Рекомендую утвердить заявку и направить электрика для замены/ремонта таймера, чтобы прекратить круглосуточное горение света.\n\nИзученные источники: [D-OUTAGE].",
+      "usage": [
+        {
+          "prompt_tokens": 204,
+          "completion_tokens": 6,
+          "total_tokens": 210,
+          "completion_tokens_details": {
+            "reasoning_tokens": 0,
+            "audio_tokens": 0,
+            "image_tokens": 0,
+            "accepted_prediction_tokens": null,
+            "rejected_prediction_tokens": null
+          },
+          "prompt_tokens_details": {
+            "cached_tokens": 0,
+            "cache_write_tokens": 0,
+            "audio_tokens": 0,
+            "video_tokens": 0
+          },
+          "server_tool_use": null,
+          "cost_rub": 0.00070873,
+          "cost": 0.00070873,
+          "plugins": null
+        },
+        {
+          "prompt_tokens": 1363,
+          "completion_tokens": 124,
+          "total_tokens": 1487,
+          "completion_tokens_details": {
+            "reasoning_tokens": 0,
+            "audio_tokens": 0,
+            "image_tokens": 0,
+            "accepted_prediction_tokens": null,
+            "rejected_prediction_tokens": null
+          },
+          "prompt_tokens_details": {
+            "cached_tokens": 256,
+            "cache_write_tokens": 0,
+            "audio_tokens": 0,
+            "video_tokens": 0
+          },
+          "server_tool_use": null,
+          "cost_rub": 0.00461397,
+          "cost": 0.00461397,
+          "plugins": null
+        },
+        {
+          "prompt_tokens": 2499,
+          "completion_tokens": 96,
+          "total_tokens": 2595,
+          "completion_tokens_details": {
+            "reasoning_tokens": 0,
+            "audio_tokens": 0,
+            "image_tokens": 0,
+            "accepted_prediction_tokens": null,
+            "rejected_prediction_tokens": null
+          },
+          "prompt_tokens_details": {
+            "cached_tokens": 1280,
+            "cache_write_tokens": 0,
+            "audio_tokens": 0,
+            "video_tokens": 0
+          },
+          "server_tool_use": null,
+          "cost_rub": 0.0054697,
+          "cost": 0.0054697,
+          "plugins": null
+        },
+        {
+          "prompt_tokens": 2864,
+          "completion_tokens": 309,
+          "total_tokens": 3173,
+          "completion_tokens_details": {
+            "reasoning_tokens": 0,
+            "audio_tokens": 0,
+            "image_tokens": 0,
+            "accepted_prediction_tokens": null,
+            "rejected_prediction_tokens": null
+          },
+          "prompt_tokens_details": {
+            "cached_tokens": 2304,
+            "cache_write_tokens": 0,
+            "audio_tokens": 0,
+            "video_tokens": 0
+          },
+          "server_tool_use": null,
+          "cost_rub": 0.00537717,
+          "cost": 0.00537717,
+          "plugins": null
+        },
+        {
+          "prompt_tokens": 3207,
+          "completion_tokens": 266,
+          "total_tokens": 3473,
+          "completion_tokens_details": {
+            "reasoning_tokens": 0,
+            "audio_tokens": 0,
+            "image_tokens": 0,
+            "accepted_prediction_tokens": null,
+            "rejected_prediction_tokens": null
+          },
+          "prompt_tokens_details": {
+            "cached_tokens": 2816,
+            "cache_write_tokens": 0,
+            "audio_tokens": 0,
+            "video_tokens": 0
+          },
+          "server_tool_use": null,
+          "cost_rub": 0.00487646,
+          "cost": 0.00487646,
+          "plugins": null
+        },
+        {
+          "prompt_tokens": 3534,
+          "completion_tokens": 229,
+          "total_tokens": 3763,
+          "completion_tokens_details": {
+            "reasoning_tokens": 0,
+            "audio_tokens": 0,
+            "image_tokens": 0,
+            "accepted_prediction_tokens": null,
+            "rejected_prediction_tokens": null
+          },
+          "prompt_tokens_details": {
+            "cached_tokens": 3072,
+            "cache_write_tokens": 0,
+            "audio_tokens": 0,
+            "video_tokens": 0
+          },
+          "server_tool_use": null,
+          "cost_rub": 0.00503461,
+          "cost": 0.00503461,
+          "plugins": null
+        }
+      ]
+    }
+  ]
+}

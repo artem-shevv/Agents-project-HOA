@@ -1,0 +1,5 @@
+* text=auto eol=lf
+*.cmd text eol=crlf
+*.docx binary
+*.xlsx binary
+*.png binary

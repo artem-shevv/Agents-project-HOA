@@ -1,0 +1,86 @@
+name: hoa-agent
+services:
+  qdrant:
+    image: qdrant/qdrant:v1.15.5
+    restart: unless-stopped
+    volumes:
+      - qdrant-data:/qdrant/storage
+    networks: [backend]
+
+  api:
+    build: .
+    image: hoa-agent:local
+    restart: unless-stopped
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      RUNTIME_DIR: /app/runtime
+      DATASET_DIR: /data/public
+      QDRANT_URL: http://qdrant:6333
+    volumes:
+      - app-data:/app/runtime
+      - ${HOA_DATASET_DIR:-./demo/public}:/data/public:ro
+    ports:
+      - "127.0.0.1:8000:8000"
+    depends_on: [qdrant]
+    healthcheck:
+      test: ["CMD", "/app/.venv/bin/python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health', timeout=5)"]
+      interval: 10s
+      timeout: 6s
+      retries: 12
+      start_period: 30s
+    networks: [backend]
+
+  worker:
+    image: hoa-agent:local
+    build: .
+    restart: unless-stopped
+    command: ["hoa-worker"]
+    environment:
+      API_URL: http://api:8000
+      WORKER_SECRET: ${WORKER_SECRET:-}
+    depends_on:
+      api: {condition: service_healthy}
+    networks: [backend]
+
+  ui:
+    image: hoa-agent:local
+    build: .
+    restart: unless-stopped
+    command: ["streamlit", "run", "src/hoa/ui.py", "--server.address=0.0.0.0", "--server.port=8501", "--browser.gatherUsageStats=false"]
+    environment:
+      API_URL: http://api:8000
+    ports:
+      - "127.0.0.1:8501:8501"
+    depends_on:
+      api: {condition: service_healthy}
+    networks: [backend]
+
+  generator:
+    image: hoa-agent:local
+    build: .
+    profiles: [tools]
+    entrypoint: ["hoa-generate"]
+    command: ["--seed", "42", "--as-of", "2026-11-29", "--output", "/app/generated"]
+    volumes:
+      - ./generated:/app/generated
+    networks: [backend]
+
+  setup:
+    image: hoa-agent:local
+    build: .
+    profiles: [tools]
+    entrypoint: ["python", "-m", "hoa.setup"]
+    command: ["--interactive"]
+    environment:
+      HOA_ROOT: /project
+    volumes:
+      - .:/project
+    networks: [backend]
+
+volumes:
+  app-data:
+  qdrant-data:
+networks:
+  backend:

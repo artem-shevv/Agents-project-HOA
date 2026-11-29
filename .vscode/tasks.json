@@ -1,0 +1,8 @@
+{
+  "version": "2.0.0",
+  "tasks": [
+    {"label": "ТСЖ: запустить контейнеры", "type": "shell", "command": ".\\start.cmd", "group": "build", "problemMatcher": []},
+    {"label": "ТСЖ: генерировать отдельный набор", "type": "shell", "command": "docker", "args": ["compose", "--profile", "tools", "run", "--rm", "generator"], "problemMatcher": []},
+    {"label": "ТСЖ: бесплатные тесты", "type": "shell", "command": "uv", "args": ["run", "pytest"], "group": "test", "problemMatcher": []}
+  ]
+}

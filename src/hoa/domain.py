@@ -1,0 +1,311 @@
+"""Deterministic domain operations. The LLM selects them; it never executes SQL/code."""
+
+from __future__ import annotations
+
+import json
+from datetime import date, datetime, timedelta
+from statistics import mean
+
+from ortools.sat.python import cp_model
+
+from hoa.store import Store
+
+
+class Domain:
+    def __init__(self, store: Store, house: str):
+        self.store, self.house = store, house
+
+    def rows(self, kind: str) -> list[dict]:
+        return self.store.records(self.house, kind)
+
+    def overview(self) -> dict:
+        return {
+            "house": self.rows("house"),
+            "as_of": self.store.meta("as_of"),
+            "zones": self.rows("zone"),
+            "dataset": self.store.meta("dataset_id"),
+            "available": ["consumption", "tariffs", "notices", "quotes", "schedule", "budget", "decisions"],
+        }
+
+    def consumption(self, zone_id="all") -> dict:
+        result = []
+        for zone in self.rows("zone"):
+            if zone_id not in {"all", zone["id"]}:
+                continue
+            readings = sorted(
+                (r for r in self.rows("reading") if r["zone_id"] == zone["id"]), key=lambda r: r["period"]
+            )
+            last = readings[-1]
+            baseline_rows = [
+                r for r in readings[:-1] if r["status"] == "verified" and r["quantity"] is not None
+            ][-3:]
+            baseline = mean(r["quantity"] for r in baseline_rows) if baseline_rows else None
+            valid = last["status"] == "verified" and last["quantity"] is not None
+            pct = round((last["quantity"] / baseline - 1) * 100, 2) if valid and baseline else None
+            result.append(
+                {
+                    "zone": zone["id"],
+                    "period": last["period"],
+                    "quantity": last["quantity"],
+                    "data_status": last["status"],
+                    "baseline": round(baseline, 2) if baseline is not None else None,
+                    "baseline_periods": [r["period"] for r in baseline_rows],
+                    "change_percent": pct,
+                    "flag": "insufficient_data"
+                    if not valid
+                    else "investigate"
+                    if pct is not None and pct > 25
+                    else "normal",
+                    "source_id": last["source_id"],
+                    "unit": last["unit"],
+                }
+            )
+        return {
+            "zones": result,
+            "method": "Среднее трёх предыдущих достоверных месяцев; порог роста 25%",
+            "limitation": "Рост потребления сам по себе не доказывает причину. Сопоставьте осмотры и заявки.",
+        }
+
+    def incidents(self, zone_id="all") -> dict:
+        return {
+            "incidents": [r for r in self.rows("incident") if zone_id in {"all", r["zone_id"]}],
+            "note": "Совпадение зоны не доказывает, что сообщение относится к известному событию.",
+        }
+
+    def tariffs(self, at_date: str = "next_month") -> dict:
+        clock = date.fromisoformat(self.store.meta("as_of"))
+        target = (
+            (clock.replace(day=1) + timedelta(days=32)).replace(day=1)
+            if at_date == "next_month"
+            else date.fromisoformat(at_date)
+        )
+        registries = {r["id"]: r for r in self.rows("registry")}
+        included, excluded = [], []
+        for r in self.rows("regulation"):
+            reasons = []
+            if not registries.get(r["source_registry"], {}).get("trusted"):
+                reasons.append("источник вне доверенного учебного реестра")
+            if r["status"] not in {"effective", "published"}:
+                reasons.append("проект, не опубликованный акт")
+            if r["scope"] != "common_property":
+                reasons.append("не относится к общему имуществу")
+            if r["effective_from"] > target.isoformat() or (
+                r["effective_to"] and r["effective_to"] < target.isoformat()
+            ):
+                reasons.append("не действует на выбранную дату")
+            (excluded if reasons else included).append({**r, "exclusion_reasons": reasons})
+        latest = self.consumption()["zones"]
+        known_quantity = sum(
+            r["quantity"] for r in latest if r["data_status"] == "verified" and r["quantity"] is not None
+        )
+        incomplete = [r["zone"] for r in latest if r["data_status"] != "verified"]
+        for r in included:
+            r["estimate_known_zones_rub"] = round(known_quantity * r["kopecks_per_unit"] / 100, 2)
+        current = [
+            r
+            for r in self.rows("regulation")
+            if r["status"] in {"effective", "published"}
+            and registries.get(r["source_registry"], {}).get("trusted")
+            and r["scope"] == "common_property"
+            and r["effective_from"] <= clock.isoformat()
+            and (not r["effective_to"] or clock.isoformat() <= r["effective_to"])
+        ]
+        comparison = None
+        if len(current) == 1 and len(included) == 1:
+            old_rate, new_rate = current[0]["kopecks_per_unit"], included[0]["kopecks_per_unit"]
+            comparison = {
+                "current_source_id": current[0]["source_id"],
+                "current_rate_rub": old_rate / 100,
+                "target_rate_rub": new_rate / 100,
+                "change_percent": round((new_rate / old_rate - 1) * 100, 2) if old_rate else None,
+                "change_known_zones_rub": round(known_quantity * (new_rate - old_rate) / 100, 2),
+            }
+        return {
+            "target_date": target.isoformat(),
+            "applicable": included,
+            "excluded": excluded,
+            "known_quantity_kwh": known_quantity,
+            "missing_zones": incomplete,
+            "comparison_to_current_date": comparison,
+            "scope": "Только учебные реестры; реальная юридическая подлинность не проверяется",
+            "forecast": "Постоянный объём последнего месяца; неполные зоны исключены, это не весь дом"
+            if incomplete
+            else "Постоянный объём последнего месяца",
+        }
+
+    def compare_quotes(self) -> dict:
+        scope = self.rows("scope")[0]
+        result = []
+        for q in self.rows("quote"):
+            issues = []
+            if q["materials_rub"] is None:
+                issues.append("стоимость материалов неизвестна")
+            if q["exclusions"]:
+                issues.append("исключения: " + ", ".join(q["exclusions"]))
+            if q["warranty_months"] < scope["min_warranty_months"]:
+                issues.append("гарантия короче требований ТЗ")
+            result.append(
+                {
+                    **q,
+                    "total_rub": q["labor_rub"] + q["materials_rub"]
+                    if q["materials_rub"] is not None
+                    else None,
+                    "eligible": not issues,
+                    "issues": issues,
+                }
+            )
+        return {
+            "scope": scope,
+            "quotes": result,
+            "note": "Неизвестная цена не считается нулём; выбор подрядчика требует подтверждения.",
+        }
+
+    def schedule(self, deadline_slot: int = 0) -> dict:
+        if not 0 <= deadline_slot <= 168:
+            raise ValueError("Срок — от 0 до 168 часовых слотов")
+        jobs, crews = self.rows("job"), self.rows("crew")
+        horizon = max(j["deadline"] for j in jobs)
+        model = cp_model.CpModel()
+        starts, ends, assignments, intervals = {}, {}, {}, {c["id"]: [] for c in crews}
+        for job in jobs:
+            id = job["id"]
+            starts[id] = model.new_int_var(0, horizon, f"start_{id}")
+            ends[id] = model.new_int_var(0, horizon, f"end_{id}")
+            model.add(ends[id] == starts[id] + job["duration"])
+            model.add(starts[id] >= job["ready"])
+            model.add(
+                ends[id] <= min(job["deadline"], deadline_slot)
+                if deadline_slot
+                else ends[id] <= job["deadline"]
+            )
+            eligible = []
+            for crew in crews:
+                if crew["skill"] != job["skill"]:
+                    continue
+                selected = model.new_bool_var(f"{id}_{crew['id']}")
+                assignments[id, crew["id"]] = selected
+                eligible.append(selected)
+                interval = model.new_optional_interval_var(
+                    starts[id], job["duration"], ends[id], selected, f"int_{id}_{crew['id']}"
+                )
+                intervals[crew["id"]].append(interval)
+                windows = []
+                for i, (lo, hi) in enumerate(crew["available"]):
+                    window = model.new_bool_var(f"win_{id}_{crew['id']}_{i}")
+                    model.add(starts[id] >= lo).only_enforce_if(window)
+                    model.add(ends[id] <= hi).only_enforce_if(window)
+                    windows.append(window)
+                model.add(sum(windows) == selected)
+            model.add(sum(eligible) == 1)
+        for job in jobs:
+            for dep in job["depends_on"]:
+                model.add(starts[job["id"]] >= ends[dep])
+        for crew in crews:
+            for i, (lo, hi) in enumerate(crew["busy"]):
+                intervals[crew["id"]].append(
+                    model.new_interval_var(lo, hi - lo, hi, f"busy_{crew['id']}_{i}")
+                )
+            model.add_no_overlap(intervals[crew["id"]])
+        finish = model.new_int_var(0, horizon, "finish")
+        model.add_max_equality(finish, list(ends.values()))
+        model.minimize(finish)
+        solver = cp_model.CpSolver()
+        solver.parameters.max_time_in_seconds = 3
+        solver.parameters.num_search_workers = 1
+        status = solver.solve(model)
+        if status not in {cp_model.OPTIMAL, cp_model.FEASIBLE}:
+            return {
+                "status": solver.status_name(status),
+                "schedule": [],
+                "note": "При этих ограничениях график не найден. Нужен перенос срока, поставки или другая бригада.",
+                "sources": ["D-CALENDAR", "D-JOBS"],
+            }
+        plan = [
+            {
+                "job": j["id"],
+                "title": j["title"],
+                "crew": next(
+                    c["id"]
+                    for c in crews
+                    if (j["id"], c["id"]) in assignments and solver.value(assignments[j["id"], c["id"]])
+                ),
+                "start": solver.value(starts[j["id"]]),
+                "end": solver.value(ends[j["id"]]),
+            }
+            for j in jobs
+        ]
+        origin = datetime.fromisoformat(self.store.meta("as_of") + "T08:00:00") + timedelta(days=1)
+        for item in plan:
+            item["starts_at"] = (origin + timedelta(hours=item["start"])).isoformat(
+                timespec="minutes"
+            ) + "+03:00"
+            item["ends_at"] = (origin + timedelta(hours=item["end"])).isoformat(timespec="minutes") + "+03:00"
+        return {
+            "status": solver.status_name(status),
+            "schedule": plan,
+            "makespan_hours": solver.value(finish),
+            "slot_origin": (date.fromisoformat(self.store.meta("as_of")) + timedelta(days=1)).isoformat()
+            + " 08:00 Europe/Moscow",
+            "note": "Часовые слоты. Учитываются смены, занятость, квалификация, поставка и зависимости. Это проект графика.",
+            "sources": ["D-CALENDAR", "D-JOBS"],
+        }
+
+    def budget(self, limit_rub: int) -> dict:
+        if not 0 <= limit_rub <= 10_000_000:
+            raise ValueError("Лимит бюджета — от 0 до 10 млн рублей")
+        rows = self.rows("budget")
+        mandatory = sum(r["cost_rub"] for r in rows if r["mandatory"])
+        if mandatory > limit_rub:
+            return {
+                "status": "INFEASIBLE",
+                "mandatory_rub": mandatory,
+                "shortfall_rub": mandatory - limit_rub,
+                "note": "Обязательные расходы и резерв нельзя исключить",
+                "source_id": "D-BUDGET",
+            }
+        model = cp_model.CpModel()
+        selected = [model.new_bool_var(r["id"]) for r in rows]
+        for r, flag in zip(rows, selected):
+            if r["mandatory"]:
+                model.add(flag == 1)
+        model.add(sum(r["cost_rub"] * flag for r, flag in zip(rows, selected)) <= limit_rub)
+        # Priority is documented fixture data. It is not an inferred business truth.
+        model.maximize(sum(r["priority"] * flag for r, flag in zip(rows, selected)))
+        solver = cp_model.CpSolver()
+        solver.parameters.num_search_workers = 1
+        solver.parameters.max_time_in_seconds = 3
+        status = solver.solve(model)
+        if status not in {cp_model.OPTIMAL, cp_model.FEASIBLE}:
+            return {"status": solver.status_name(status), "source_id": "D-BUDGET"}
+        kept = [r for r, flag in zip(rows, selected) if solver.value(flag)]
+        cost = sum(r["cost_rub"] for r in kept)
+        return {
+            "status": solver.status_name(status),
+            "limit_rub": limit_rub,
+            "total_rub": cost,
+            "remaining_rub": limit_rub - cost,
+            "selected": kept,
+            "deferred": [r for r in rows if r not in kept],
+            "source_id": "D-BUDGET",
+            "method": "Максимум согласованных приоритетов при сохранении обязательных статей и резерва",
+        }
+
+    def decisions(self) -> dict:
+        result = []
+        for r in self.rows("decision"):
+            doc = self.store.one(
+                "SELECT payload FROM documents WHERE id=? AND house=?", (r["completion_doc"], self.house)
+            )
+            confirmed = bool(doc and json.loads(doc["payload"])["status"] == "published")
+            result.append(
+                {
+                    **r,
+                    "evidence_status": "confirmed"
+                    if confirmed
+                    else "closed_without_evidence"
+                    if r["task_status"] == "closed"
+                    else "pending",
+                    "overdue": not confirmed and r["due"] < self.store.meta("as_of"),
+                }
+            )
+        return {"decisions": result, "note": "Закрытый статус задачи не заменяет подтверждающий акт."}

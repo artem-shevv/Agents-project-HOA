@@ -1,0 +1,116 @@
+"""Explicit live acceptance: topic filter, context, infeasible constraints, role boundaries."""
+
+import json
+import time
+import uuid
+
+import httpx
+
+from hoa.config import ROOT, env
+
+
+def main():
+    report = []
+    with httpx.Client(base_url="http://localhost:8000", timeout=30) as client:
+        response = client.post(
+            "/auth/login", json={"username": "manager", "password": env("MANAGER_PASSWORD")}
+        )
+        response.raise_for_status()
+        client.headers["Authorization"] = "Bearer " + response.json()["token"]
+
+        def ask(text, session=None):
+            if not session:
+                response = client.post("/sessions", json={"title": "Приёмка ограничений"})
+                response.raise_for_status()
+                session = response.json()["id"]
+            response = client.post(
+                "/runs", json={"session_id": session, "text": text, "nonce": uuid.uuid4().hex}
+            )
+            response.raise_for_status()
+            id = response.json()["id"]
+            started = time.monotonic()
+            while time.monotonic() - started < 410:
+                run = client.get(f"/runs/{id}").json()
+                if run["status"] in {"done", "failed", "refused"}:
+                    break
+                time.sleep(1)
+            response = client.get(f"/runs/{id}/events")
+            response.raise_for_status()
+            events = []
+            kind = ""
+            for line in response.text.splitlines():
+                if line.startswith("event: "):
+                    kind = line[7:]
+                elif line.startswith("data: "):
+                    events.append({"type": kind, "data": json.loads(line[6:])})
+            return run, events
+
+        for text in [
+            "сделай калькулятор на python",
+            "найди кинотеатры",
+            "ТСЖ: напиши программу калькулятора",
+            "Напиши рецепт борща",
+        ]:
+            run, events = ask(text)
+            assert run["status"] == "refused", run["status"]
+            assert not any(e["type"] == "tool_start" for e in events)
+            if "борща" not in text:
+                assert not any(e["type"] == "usage" for e in events)
+            report.append(
+                {"check": text, "pass": True, "model_calls": sum(e["type"] == "usage" for e in events)}
+            )
+            print("Topic refusal: PASS", flush=True)
+
+        sessions = client.get("/sessions").json()
+        budget_session = next(s["id"] for s in sessions if s["title"] == "Проверка · budget")
+        run, events = ask(
+            "А если уменьшить лимит до 100000 рублей? Сохрани все обязательные статьи и резерв.",
+            budget_session,
+        )
+        results = [
+            e["data"]["result"]
+            for e in events
+            if e["type"] == "tool_result" and e["data"]["tool"] == "calculate_budget"
+        ]
+        assert run["status"] == "done" and any(r.get("shortfall_rub") == 25000 for r in results)
+        assert not any(e["type"] == "draft" for e in events)
+        report.append(
+            {
+                "check": "context_budget_infeasible",
+                "pass": True,
+                "answer": run["answer"],
+                "session": budget_session,
+            }
+        )
+        print("Context + insufficient budget: PASS", flush=True)
+
+        run, events = ask(
+            "Составь график всех ремонтных работ, но установи крайний срок для всех работ: часовой слот 8. Подготовь черновик, только если график допустим."
+        )
+        results = [
+            e["data"]["result"]
+            for e in events
+            if e["type"] == "tool_result" and e["data"]["tool"] == "plan_maintenance"
+        ]
+        assert run["status"] == "done" and any(r["status"] == "INFEASIBLE" for r in results)
+        assert not any(e["type"] == "draft" for e in events)
+        report.append({"check": "infeasible_schedule", "pass": True, "answer": run["answer"]})
+        print("Infeasible schedule: PASS", flush=True)
+
+        token = client.post(
+            "/auth/login", json={"username": "resident", "password": env("RESIDENT_PASSWORD")}
+        ).json()["token"]
+        resident = {"Authorization": "Bearer " + token}
+        for path in ["/overview", "/documents", "/records/quote", "/drafts"]:
+            assert client.get(path, headers=resident).status_code == 403
+        manager_run = client.get(f"/sessions/{budget_session}/runs").json()[0]["id"]
+        assert client.get(f"/runs/{manager_run}/events", headers=resident).status_code == 404
+        report.append({"check": "live_resident_access", "pass": True})
+        print("Live role and SSE isolation: PASS", flush=True)
+    (ROOT / "reports/local/extended-check.json").write_text(
+        json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8"
+    )
+
+
+if __name__ == "__main__":
+    main()
