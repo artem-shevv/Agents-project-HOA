@@ -1142,7 +1142,7 @@ requires-dist = [
     { name = "python-dotenv", specifier = ">=1.1,<2" },
     { name = "qdrant-client", specifier = ">=1.15,<2" },
     { name = "sqlalchemy", extras = ["asyncio"], specifier = ">=2,<3" },
-    { name = "streamlit", specifier = ">=1.50,<2" },
+    { name = "streamlit", specifier = ">=1.67,<2" },
     { name = "uvicorn", specifier = ">=0.34,<1" },
 ]
 

@@ -98,7 +98,7 @@ def create_app(
         await asyncio.to_thread(import_dataset, store, cfg.dataset)
         await asyncio.to_thread(flow.reconcile)
         sessions = DatabaseSessionService(
-            db_url="sqlite+aiosqlite:///" + str((cfg.runtime / "adk.sqlite").resolve()).replace("\\", "/")
+            db_url="sqlite+aiosqlite:///" + str(cfg.adk_db.resolve()).replace("\\", "/")
         )
         app.state.adk_sessions = sessions
 
@@ -178,7 +178,7 @@ def create_app(
 
     @app.get("/public-config")
     def public_config():
-        return {"demo_login": env("DEMO_MODE", "false").lower() == "true"}
+        return {"demo_login": env("DEMO_MODE", "false").lower() == "true", "workspace_id": cfg.workspace}
 
     @app.post("/auth/demo")
     def demo(body: DemoLogin):

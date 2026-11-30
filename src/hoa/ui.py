@@ -15,6 +15,7 @@ import streamlit as st
 
 from hoa.presentation import DOC_NAMES, FIELDS, KINDS, STATUS, document_text, readable, value
 from hoa.scenario_ui import render as scenario_workspace
+from hoa.toolbox import render_tools
 
 API = os.getenv("API_URL", "http://localhost:8000")
 st.set_page_config(page_title="Тихий двор · ТСЖ", page_icon="🏡", layout="wide")
@@ -318,6 +319,17 @@ USER = api("GET", "/auth/me")
 if not USER:
     st.stop()
 MANAGER = USER["role"] == "manager"
+workspace_id = (api("GET", "/public-config") or {}).get("workspace_id")
+if st.session_state.get("workspace_id") != workspace_id:
+    for key in list(st.session_state):
+        if key.startswith(("run-picker-", "follow-run-", "history-")) or key in {
+            "review_sessions",
+            "session_id",
+            "semantic_hits",
+            "pending_prompt",
+        }:
+            st.session_state.pop(key, None)
+    st.session_state.workspace_id = workspace_id
 NAMES = api("GET", "/catalog")
 NAMES = NAMES or {}
 with st.sidebar:
@@ -326,6 +338,7 @@ with st.sidebar:
     pages = (
         [
             "Проверка агента",
+            "Инструменты агента",
             "Обзор",
             "Помощник",
             "Обращения и работы",
@@ -350,6 +363,10 @@ with st.sidebar:
 
 if page == "Проверка агента":
     scenario_workspace(api, NAMES, table, tool_result, watch, TOOLS, health.get("ready", False))
+
+elif page == "Инструменты агента":
+    st.title("Function tools агента")
+    render_tools()
 
 elif page == "Обзор":
     data = api("GET", "/overview")

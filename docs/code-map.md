@@ -9,6 +9,10 @@
 | Восемь областей проверки с данными, запросом и результатами | [scenario_ui.py](../src/hoa/scenario_ui.py) |
 | Области, доступные инструменты, запросы и критерии наблюдения | [scenarios.py](../src/hoa/scenarios.py) |
 | Простые проверки каждого инструмента и графы | [scenarios/](../scenarios/README.md) |
+| Все function tools, их назначения и ссылки на код | [TOOLS.md](../scenarios/TOOLS.md) |
+| Схемы возможных веток и фактических вызовов | [scenario_graphs.py](../src/hoa/scenario_graphs.py) |
+| Просмотр исходного кода функций в интерфейсе | [toolbox.py](../src/hoa/toolbox.py) |
+| Новая пустая проверка без удаления истории | [fresh-demo.cmd](../fresh-demo.cmd), [demo.py](../src/hoa/demo.py) |
 | Реальная проверка восьми областей через Polza | [check_scenarios.py](../scripts/check_scenarios.py) |
 | HTTP API, роли, доступ, SSE и очередь | [api.py](../src/hoa/api.py) |
 | Агент ADK, инструменты, фильтр темы, черновики | [agent.py](../src/hoa/agent.py) |

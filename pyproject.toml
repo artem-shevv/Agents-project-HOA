@@ -6,7 +6,7 @@ requires-python = ">=3.12,<3.13"
 dependencies = [
   "fastapi>=0.115,<1",
   "uvicorn>=0.34,<1",
-  "streamlit>=1.50,<2",
+  "streamlit>=1.67,<2",
   "google-adk>=1.18,<2",
   "openai>=2,<3",
   "httpx>=0.28,<1",

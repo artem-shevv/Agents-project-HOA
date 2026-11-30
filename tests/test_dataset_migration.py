@@ -1,11 +1,18 @@
 import hashlib
 import json
 import shutil
+from datetime import date
 
 import pytest
 
+from hoa.generator import generate
 from hoa.importer import import_dataset
 from hoa.store import Store
+
+
+@pytest.fixture
+def dataset(tmp_path):
+    return generate(42, date(2026, 11, 29), tmp_path / "legacy-dataset", revision=2) / "public"
 
 
 def update_json(path, data):

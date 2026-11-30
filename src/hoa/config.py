@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import os
+import re
 from dataclasses import dataclass, field
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -26,10 +27,21 @@ class Settings:
     qdrant_url: str = field(default_factory=lambda: env("QDRANT_URL", "http://localhost:6333"))
     secret: str = field(default_factory=lambda: env("SESSION_SECRET"), repr=False)
     worker_secret: str = field(default_factory=lambda: env("WORKER_SECRET"), repr=False)
+    workspace: str = field(default_factory=lambda: env("WORKSPACE_ID", "demo-v3"))
+
+    @property
+    def workspace_dir(self) -> Path:
+        if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]{0,63}", self.workspace):
+            raise ValueError("Недопустимый WORKSPACE_ID")
+        return self.runtime if self.workspace == "legacy" else self.runtime / "workspaces" / self.workspace
 
     @property
     def db(self) -> Path:
-        return self.runtime / "hoa.sqlite"
+        return self.workspace_dir / "hoa.sqlite"
+
+    @property
+    def adk_db(self) -> Path:
+        return self.workspace_dir / "adk.sqlite"
 
 
 def provider_config() -> tuple[str, dict]:

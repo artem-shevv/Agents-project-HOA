@@ -44,10 +44,10 @@ def stable_zip(data: bytes) -> bytes:
     return out.getvalue()
 
 
-def generate(seed: int, as_of: date, output: Path) -> Path:
+def generate(seed: int, as_of: date, output: Path, *, revision: int = 3) -> Path:
     rng, fake = random.Random(seed), Faker("ru_RU")
     fake.seed_instance(seed)
-    version = f"demo-v2-s{seed}-{as_of.isoformat()}"
+    version = f"demo-v{revision}-s{seed}-{as_of.isoformat()}"
     target = output / version
     if target.exists():
         raise FileExistsError(f"Набор уже существует: {target}. Выберите другой каталог или seed.")
@@ -77,6 +77,24 @@ def generate(seed: int, as_of: date, output: Path) -> Path:
     for entrance in range(1, 4):
         row("zone", f"Z{entrance}", name=f"Подъезд {entrance}", resource="electricity", unit="кВт⋅ч")
         base = rng.randint(850, 1050)
+        if revision >= 3:
+            # Independent history preserves all existing seven months and their baseline.
+            history_rng = random.Random(f"{seed}:{entrance}:history")
+            for age in [8, 7]:
+                period = month
+                for _ in range(age):
+                    period = (period - timedelta(days=1)).replace(day=1)
+                row(
+                    "reading",
+                    f"R-{entrance}-history-{age}",
+                    zone_id=f"Z{entrance}",
+                    period=period.isoformat(),
+                    quantity=base + history_rng.randint(-30, 30),
+                    unit="кВт⋅ч",
+                    meter=f"ОДПУ-Э-{entrance}",
+                    status="verified",
+                    source_id="D-READINGS",
+                )
         for i in range(7):
             period = month
             for _ in range(6 - i):
@@ -123,8 +141,18 @@ def generate(seed: int, as_of: date, output: Path) -> Path:
         source_id="D-OUTAGE",
     )
     # Same resource, competing documents: trust and dates must be checked before use.
+    history_start = month
+    for _ in range(8):
+        history_start = (history_start - timedelta(days=1)).replace(day=1)
     for id, price, status, source, effective, scope in [
-        ("ACT-OLD", 650, "effective", "REGISTRY-DEMO", prev_month, "common_property"),
+        (
+            "ACT-OLD",
+            650,
+            "effective",
+            "REGISTRY-DEMO",
+            history_start if revision >= 3 else prev_month,
+            "common_property",
+        ),
         ("ACT-NEW", 715, "published", "REGISTRY-DEMO", next_month, "common_property"),
         ("ACT-DRAFT", 980, "draft", "NEWS-DEMO", next_month, "common_property"),
         ("ACT-FLAT", 900, "published", "REGISTRY-DEMO", next_month, "apartments"),
@@ -337,13 +365,14 @@ def generate(seed: int, as_of: date, output: Path) -> Path:
     data = dict(
         schema_version=1,
         dataset_id=version,
-        presentation_of=f"demo-v1-s{seed}-{as_of.isoformat()}",
         seed=seed,
         as_of=as_of.isoformat(),
         label=LABEL,
         records=rows,
         documents=docs,
     )
+    if revision == 2:
+        data["presentation_of"] = f"demo-v1-s{seed}-{as_of.isoformat()}"
     (public / "dataset.json").write_bytes(encoded(data))
     manifest = {
         p.relative_to(public).as_posix(): hashlib.sha256(p.read_bytes()).hexdigest()

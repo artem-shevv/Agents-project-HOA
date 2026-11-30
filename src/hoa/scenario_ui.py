@@ -9,7 +9,13 @@ import pandas as pd
 import streamlit as st
 
 from hoa.presentation import STATUS, readable
-from hoa.scenarios import SCENARIOS, assessment
+from hoa.scenario_graphs import GRAPHS, execution_graph
+from hoa.scenarios import COMMON, QUICK_QUESTIONS, SCENARIOS, SHORT_ROUTES, assessment
+from hoa.toolbox import render_tools
+
+
+def choose_question(scenario, text):
+    st.session_state["task-" + scenario] = text
 
 
 def render(api, names, table, tool_result, watch, tool_names, ready):
@@ -26,15 +32,12 @@ def render(api, names, table, tool_result, watch, tool_names, ready):
     )
     spec = SCENARIOS[scenario]
     st.subheader(spec["goal"])
-    st.caption(
-        "Критерии и графы проверки: папка scenarios в репозитории. В ходе работы показываются вызовы и результаты инструментов."
-    )
-    with st.expander("Что проверяем", expanded=False):
-        for name in spec["tools"]:
-            st.write("• " + tool_names.get(name, name))
-        st.write(
-            "Ответ должен опираться на полученные данные. Черновик требует отдельного согласования менеджером."
-        )
+    st.caption(SHORT_ROUTES[scenario])
+    with st.expander("Схема сценария: где агент выбирает следующий шаг"):
+        st.mermaid_chart(GRAPHS[scenario], alt="Возможные ветки сценария «" + spec["title"] + "»")
+        st.caption("Это возможные ветки. Выполненный путь появится отдельно после вашего запроса.")
+    with st.expander("Function tools: описание и исходный код"):
+        render_tools(sorted(COMMON | set(spec["tools"])))
 
     data = {kind: api("GET", "/records/" + kind) or [] for kind in spec["data"]}
     st.subheader("1. Исходные данные")
@@ -165,6 +168,9 @@ def render(api, names, table, tool_result, watch, tool_names, ready):
             "Измените лимит в запросе: 155000 ₽ — обычный расчёт, 10000 ₽ — проверка дефицита обязательных расходов."
         )
     elif scenario == "decisions":
+        st.caption(
+            "Это статусы из исходного протокола, а не результат агента. Их ещё нужно сверить с актами."
+        )
         table(data["decision"], ["title", "due", "task_status", "completion_doc"])
         st.caption(
             "В таблице заявленный статус. Агент должен отдельно проверить наличие и статус подтверждающего акта."
@@ -178,9 +184,18 @@ def render(api, names, table, tool_result, watch, tool_names, ready):
 
     st.subheader("2. Задача агенту")
     title = "Проверка · " + spec["title"]
-    sessions = api("GET", "/sessions") or []
-    session = next((s["id"] for s in sessions if s["title"] == title), None)
+    active = st.session_state.setdefault("review_sessions", {})
+    session = active.get(scenario)
     prompt_key = "task-" + scenario
+    st.caption("Быстрый вопрос только заполнит форму. Затем нажмите «Отправить агенту».")
+    for index, ((label, text), column) in enumerate(zip(QUICK_QUESTIONS[scenario], st.columns(3))):
+        column.button(
+            label,
+            key=f"quick-{scenario}-{index}",
+            width="stretch",
+            on_click=choose_question,
+            args=(scenario, text),
+        )
     with st.form("scenario-task-" + scenario):
         prompt = st.text_area(
             "Запрос — можно изменить или задать уточнение",
@@ -189,15 +204,35 @@ def render(api, names, table, tool_result, watch, tool_names, ready):
             key=prompt_key,
             max_chars=4000,
         )
-        submitted = st.form_submit_button("Выполнить проверку с агентом", type="primary", disabled=not ready)
+        submitted = st.form_submit_button("Отправить агенту", type="primary", disabled=not ready)
     if st.button("Начать проверку без прежнего контекста", key="fresh-" + scenario):
-        created = api("POST", "/sessions", {"title": title})
-        if created:
-            st.rerun()
+        active.pop(scenario, None)
+        st.session_state.pop("run-picker-" + scenario, None)
+        st.session_state.pop("follow-run-" + scenario, None)
+        st.rerun()
+    if st.toggle("Открыть предыдущие проверки", key="history-" + scenario):
+        previous = [s for s in api("GET", "/sessions") or [] if s["title"] == title]
+        if previous:
+            past = st.selectbox(
+                "Сохранённый диалог",
+                [s["id"] for s in previous],
+                format_func=lambda x: (
+                    "Диалог " + str(next(i + 1 for i, s in enumerate(previous) if s["id"] == x))
+                ),
+                key="past-" + scenario,
+            )
+            if st.button("Открыть выбранную проверку", key="open-past-" + scenario):
+                active[scenario] = past
+                st.session_state.pop("run-picker-" + scenario, None)
+                st.rerun()
+        else:
+            st.info("Предыдущих проверок пока нет.")
     if submitted:
         if not session:
             created = api("POST", "/sessions", {"title": title})
             session = created["id"] if created else None
+            if session:
+                active[scenario] = session
         if session:
             created = api(
                 "POST",
@@ -212,9 +247,7 @@ def render(api, names, table, tool_result, watch, tool_names, ready):
     st.subheader("3. Результат и проверяемые действия")
     history = api("GET", f"/sessions/{session}/runs") if session else []
     if not history:
-        st.info(
-            "После запроса здесь появятся ответ, ход проверки, результаты инструментов и ссылка на согласование черновика."
-        )
+        st.info("Ещё не запущено. Ответ, фактический граф вызовов и черновики появятся после вашего запроса.")
         return
     ids = [r["id"] for r in reversed(history)]
     by_id = {r["id"]: r for r in history}
@@ -245,6 +278,11 @@ def render(api, names, table, tool_result, watch, tool_names, ready):
         if run.get("answer"):
             st.markdown(readable(run["answer"], names))
     events = api("GET", f"/runs/{chosen}/trace") or []
+    with st.expander("Фактический граф работы по этому запросу"):
+        st.mermaid_chart(execution_graph(events), alt="Наблюдаемый путь запроса")
+        st.caption(
+            "Граф построен по сохранённым событиям: выбор модели, результаты функций и сохранение черновика. Это наблюдаемые действия, а не скрытые рассуждения."
+        )
     observed = assessment(scenario, events)
     for row in observed:
         st.write(("✓ " if row["observed"] else "○ Не вызван: ") + tool_names.get(row["tool"], row["tool"]))

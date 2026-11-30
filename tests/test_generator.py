@@ -40,6 +40,17 @@ def test_actual_office_documents_can_be_opened(dataset):
     wb.close()
 
 
+def test_nine_months_have_cost_basis_and_no_preexecuted_agent_results(store):
+    from hoa.domain import Domain
+
+    readings = store.records("H1", "reading")
+    assert len({r["period"] for r in readings}) == 9
+    ledger = Domain(store, "H1").cost_ledger()
+    assert all(r["cost_rub"] is not None for r in ledger if r["status"] == "verified")
+    for table in ["runs", "drafts", "assignments", "tickets", "publications"]:
+        assert not store.all(f"SELECT * FROM {table}")
+
+
 def test_import_is_idempotent_and_rejects_replacing_live_data(store, dataset, tmp_path):
     count = len(store.records("H1", "reading"))
     import_dataset(store, dataset)

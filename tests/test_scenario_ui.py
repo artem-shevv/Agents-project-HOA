@@ -11,7 +11,7 @@ from streamlit.testing.v1 import AppTest
 from hoa.api import create_app
 from hoa.config import ROOT, Settings
 from hoa.domain import Domain
-from hoa.scenarios import SCENARIOS
+from hoa.scenarios import QUICK_QUESTIONS, SCENARIOS
 
 
 class NoModelSearch:
@@ -65,8 +65,14 @@ def test_eight_workspaces_show_data_and_editable_agent_task(ui_server):
         assert not app.exception, scenario
         assert len(app.dataframe) >= 1, scenario
         assert app.text_area(key="task-" + scenario).value == SCENARIOS[scenario]["prompt"]
-        assert any(b.label == "Выполнить проверку с агентом" for b in app.button)
+        assert any(b.label == "Отправить агенту" for b in app.button)
+        assert sum("mermaid\n" in m.value for m in app.markdown) == 1
+        app.button(key=f"quick-{scenario}-1").click().run(timeout=25)
+        assert app.text_area(key="task-" + scenario).value == QUICK_QUESTIONS[scenario][1][1]
+        assert not app.exception
     assert not ui_server.all("SELECT * FROM runs")
+    assert not ui_server.all("SELECT * FROM drafts")
+    assert not ui_server.all("SELECT * FROM assignments")
 
 
 def test_ui_approves_selected_article_and_leaves_neighbour_untouched(ui_server):
@@ -98,7 +104,24 @@ def test_existing_running_check_does_not_block_workspace_navigation(ui_server):
         "manager", "active-evaluation", "Проверь потребление", "active-eval-123", scenario="consumption"
     )
     app = manager_app()
+    assert not any(b.label == "Показать ход выполнения" for b in app.button)
+    app.toggle(key="history-consumption").set_value(True).run(timeout=25)
+    app.button(key="open-past-consumption").click().run(timeout=25)
     assert any(b.label == "Показать ход выполнения" for b in app.button)
     app.radio(key="evaluation_scenario").set_value("tariffs").run(timeout=25)
     assert not app.exception
     assert app.text_area(key="task-tariffs")
+
+
+def test_old_completed_checks_do_not_appear_until_explicitly_opened(ui_server):
+    with ui_server.connection() as db:
+        db.execute("INSERT INTO sessions VALUES('past-check','manager','Проверка · Потребление',0)")
+    run = ui_server.enqueue("manager", "past-check", "Старый вопрос", "old-check-123", scenario="consumption")
+    ui_server.finish(run, "ПРЕЖНИЙ РЕЗУЛЬТАТ")
+    ui_server.event(run, "final", {"text": "ПРЕЖНИЙ РЕЗУЛЬТАТ", "status": "done"})
+    app = manager_app()
+    assert not any("ПРЕЖНИЙ РЕЗУЛЬТАТ" in m.value for m in app.markdown)
+    app.toggle(key="history-consumption").set_value(True).run(timeout=25)
+    app.button(key="open-past-consumption").click().run(timeout=25)
+    assert any("ПРЕЖНИЙ РЕЗУЛЬТАТ" in m.value for m in app.markdown)
+    assert sum("mermaid\n" in m.value for m in app.markdown) == 2

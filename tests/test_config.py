@@ -28,3 +28,14 @@ def test_dashboard_url_normalizes_without_changing_model(monkeypatch, tmp_path):
     assert key == "unit-test-key"
     assert options["provider"]["only"] == ["streamlake/fp8"]
     assert options["provider"]["allow_fallbacks"] is False
+
+
+def test_fresh_workspace_keeps_the_legacy_database(monkeypatch, tmp_path):
+    monkeypatch.setattr(config, "ROOT", tmp_path)
+    (tmp_path / "hoa.sqlite").write_bytes(b"preserved-old-database")
+    cfg = config.Settings(runtime=tmp_path, workspace="review-1")
+    assert cfg.db == tmp_path / "workspaces/review-1/hoa.sqlite"
+    assert cfg.adk_db == tmp_path / "workspaces/review-1/adk.sqlite"
+    assert (tmp_path / "hoa.sqlite").read_bytes() == b"preserved-old-database"
+    with pytest.raises(ValueError):
+        _ = config.Settings(runtime=tmp_path, workspace="../outside").db
