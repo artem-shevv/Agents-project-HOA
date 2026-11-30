@@ -34,7 +34,8 @@ def main():
         resident = {
             "Authorization": "Bearer " + client.post("/auth/demo", json={"role": "resident"}).json()["token"]
         }
-        query = "упали от ветра мусорные баки, согласуйте уборку"
+        complaint = "упали от ветра мусорные баки, согласуйте уборку"
+        query = "куча мусора, кто ответственный???"
 
         def ask(text):
             result = client.post("/notices", headers=resident, json={"text": text, "nonce": uuid.uuid4().hex})
@@ -63,7 +64,7 @@ def main():
             report["before_matches"] = 0
             print("No relevant act before upload: PASS", flush=True)
             if args.live_model:
-                run, events = ask(query)
+                run, events = ask(complaint)
                 drafts = client.get("/drafts", headers=manager).json()
                 draft = next(d for d in drafts if d["run"] == run["id"])
                 assert (
@@ -77,12 +78,14 @@ def main():
                     "model_calls": sum(e["type"] == "model" for e in events),
                 }
                 print("Real resident agent, no act -> unverified draft, no approval: PASS", flush=True)
-            content = "Акт осмотра контейнерной площадки. После сильного ветра мусорные баки опрокинуты, мусор разлетелся по двору. Предложено проверить площадку и согласовать уборку."
+            # Exact regression: the subject occurs only in the title. The body
+            # contains neither "мусор" nor "баки" and names no responsible person.
+            content = "упали от ветра, убирали всем селом"
             result = client.post(
                 "/documents/upload",
                 headers=manager,
                 data={
-                    "title": "Акт осмотра мусорных баков после ветра",
+                    "title": "акт осмотра мусорных баков",
                     "scenario": "incidents",
                     "resident_visible": "true",
                 },
@@ -91,10 +94,31 @@ def main():
             result.raise_for_status()
             uploaded = result.json()["document"]
             assert result.json()["indexed"]
-            after = client.post(
-                "/documents/search", headers=manager, json={"text": query, "scenario": "incidents"}
-            ).json()
-            assert any(h["source_id"] == uploaded["id"] for h in after["results"])
+            report["paraphrases"] = []
+            for phrase in [
+                query,
+                complaint,
+                "мусор уборка ответственный территория контейнеры",
+                "мусор на площадке",
+                "контейнеры опрокинуло, двор завален отходами",
+                "кто следит за состоянием чистоты двора дома",
+            ]:
+                after = client.post(
+                    "/documents/search", headers=manager, json={"text": phrase, "scenario": "incidents"}
+                ).json()
+                hit = next((h for h in after["results"] if h["source_id"] == uploaded["id"]), None)
+                assert hit, {"query": phrase, "results": after}
+                report["paraphrases"].append({"query": phrase, "score": hit["score"]})
+            for phrase, expected in [
+                ("свет не гаснет в техническом помещении", "D-INSPECTION"),
+                ("завтра отключение холодной воды", "D-OUTAGE"),
+                ("хочу заказать пиццу", None),
+            ]:
+                hits = client.post(
+                    "/documents/search", headers=manager, json={"text": phrase, "scenario": "incidents"}
+                ).json()["results"]
+                assert not any(h["source_id"] == uploaded["id"] for h in hits)
+                assert hits[0]["source_id"] == expected if expected else not hits
             assert (
                 client.get(f"/documents/{uploaded['id']}/download", headers=manager).content
                 == content.encode()
@@ -106,9 +130,7 @@ def main():
                 flush=True,
             )
             if args.live_model:
-                run, events = ask(
-                    "Найди документ об опрокинутых ветром мусорных баках. Прочитай первоисточник и коротко перескажи его. Новую заявку не создавай."
-                )
+                run, events = ask(query)
                 assert any(
                     e["type"] == "tool_result"
                     and e["data"].get("tool") == "read_document"
@@ -118,6 +140,7 @@ def main():
                 report["resident_reads_uploaded_act"] = {
                     "status": run["status"],
                     "model_calls": sum(e["type"] == "model" for e in events),
+                    "answer": run["answer"],
                 }
                 print(
                     "Real resident agent searches and reads explicitly shared uploaded act: PASS", flush=True

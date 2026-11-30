@@ -1,14 +1,15 @@
 import io
+import json
 
 import numpy as np
 import pytest
 from docx import Document
-from qdrant_client import QdrantClient
+from qdrant_client import QdrantClient, models
 
 from hoa.agent import Tools
 from hoa.config import Settings
 from hoa.documents import Documents, document_path, extract_text
-from hoa.search import Search
+from hoa.search import EMBEDDING_VERSION, Search, chunks
 from hoa.store import Store
 
 
@@ -106,4 +107,65 @@ def test_upload_indexes_incrementally_and_does_not_leak_between_workspaces(
     assert other.collection == collection
     assert not other.query("H1", "баки", allowed_sources=[doc["id"]])["results"]
     assert not search.query("H2", "баки", allowed_sources=[doc["id"]])["results"]
+    client.close()
+
+
+def test_existing_index_is_upgraded_in_place_and_every_fragment_gets_its_title(uploads, store, monkeypatch):
+    class RecordingEncoder(FixedEncoder):
+        texts = []
+
+        def embed(self, texts, **kwargs):
+            self.texts.extend(texts)
+            yield from super().embed(texts, **kwargs)
+
+    monkeypatch.setattr("hoa.search.TextEmbedding", RecordingEncoder)
+    client = QdrantClient(":memory:")
+    search = Search(uploads.settings, store, client)
+    search.prepare()
+    doc, _ = uploads.add(
+        {"id": "manager", "house": "H1"},
+        "акт осмотра мусорных баков",
+        "act.txt",
+        ("упали от ветра, убирали всем селом\n" * 40).encode(),
+        "incidents",
+        True,
+    )
+    search.index_document(doc)
+    uploads.set_index_status(doc, "ready")
+    for part in chunks(doc["text"]):
+        assert f"{doc['title']}\n\n{part}" in RecordingEncoder.texts
+    collection = search.collection
+    before = client.scroll(collection, limit=1000)[0]
+    # Simulate the previous body-only index, including a ready upload. Point counts
+    # alone must not cause the old vectors to be reused after a code update.
+    client.delete_payload(
+        collection,
+        keys=["embedding_version"],
+        points=[p.id for p in before],
+        wait=True,
+    )
+    RecordingEncoder.texts.clear()
+    search.prepare()
+    after = client.scroll(collection, limit=1000)[0]
+    assert search.collection == collection
+    assert {p.id for p in before} == {p.id for p in after}
+    assert all(p.payload["embedding_version"] == EMBEDDING_VERSION for p in after)
+    for row in store.all("SELECT payload FROM documents"):
+        source = json.loads(row["payload"])
+        assert all(
+            f"{source['title']}\n\n{part}" in RecordingEncoder.texts for part in chunks(source["text"])
+        )
+    RecordingEncoder.texts.clear()
+    search.prepare()
+    assert not RecordingEncoder.texts, "A normal restart must reuse the upgraded index"
+    hits = search.query("H1", "мусор", allowed_sources=[doc["id"]])["results"]
+    assert hits and hits[0]["text"] in chunks(doc["text"])
+    # Source text must remain the original text, not the prefixed indexing input.
+    assert doc["title"] not in hits[0]["text"]
+    assert client.count(
+        collection,
+        count_filter=models.Filter(
+            must=[models.FieldCondition(key="doc", match=models.MatchValue(value=doc["id"]))]
+        ),
+    ).count == len(chunks(doc["text"]))
     client.close()

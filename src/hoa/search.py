@@ -13,6 +13,15 @@ from qdrant_client import QdrantClient, models
 from hoa.config import EMBEDDING_MODEL, Settings
 from hoa.store import Store
 
+EMBEDDING_VERSION = 2
+MIN_SCORE = 0.45
+
+
+def embedding_text(doc: dict, part: str) -> str:
+    # A short body may omit the subject entirely ("упали от ветра").
+    # Every fragment needs the document title, including fragments after the first.
+    return f"{doc['title']}\n\n{part}"
+
 
 def chunks(text: str, size=900) -> list[str]:
     return [text[i : i + size] for i in range(0, len(text), size - 120)]
@@ -47,16 +56,26 @@ class Search:
                 wal_config=models.WalConfigDiff(wal_capacity_mb=1, wal_segments_ahead=0),
             )
         seed_filter = models.Filter(
-            must=[models.FieldCondition(key="doc", match=models.MatchAny(any=[d["id"] for d in docs]))]
+            must=[
+                models.FieldCondition(key="doc", match=models.MatchAny(any=[d["id"] for d in docs])),
+                models.FieldCondition(
+                    key="embedding_version", match=models.MatchValue(value=EMBEDDING_VERSION)
+                ),
+            ]
         )
         if self.client.count(self.collection, count_filter=seed_filter, exact=True).count != expected:
             fragments = [(d, i, t) for d in docs for i, t in enumerate(chunks(d["text"]))]
-            vectors = self.encoder.embed([t for _, _, t in fragments], batch_size=16)
+            vectors = self.encoder.embed([embedding_text(d, t) for d, _, t in fragments], batch_size=16)
             points = [
                 models.PointStruct(
                     id=str(uuid.uuid5(uuid.NAMESPACE_URL, f"{fingerprint}:{d['id']}:{i}")),
                     vector=v.tolist(),
-                    payload={"house": d["house_id"], "doc": d["id"], "chunk": i},
+                    payload={
+                        "house": d["house_id"],
+                        "doc": d["id"],
+                        "chunk": i,
+                        "embedding_version": EMBEDDING_VERSION,
+                    },
                 )
                 for (d, i, _), v in zip(fragments, vectors)
             ]
@@ -68,7 +87,12 @@ class Search:
             if doc.get("origin") == "upload":
                 try:
                     match = models.Filter(
-                        must=[models.FieldCondition(key="doc", match=models.MatchValue(value=doc["id"]))]
+                        must=[
+                            models.FieldCondition(key="doc", match=models.MatchValue(value=doc["id"])),
+                            models.FieldCondition(
+                                key="embedding_version", match=models.MatchValue(value=EMBEDDING_VERSION)
+                            ),
+                        ]
                     )
                     if doc.get("index_status") == "ready" and self.client.count(
                         self.collection, count_filter=match, exact=True
@@ -84,12 +108,17 @@ class Search:
             raise ValueError("Семантический индекс ещё не готов")
         with self.lock:
             parts = chunks(doc["text"])
-            vectors = self.encoder.embed(parts, batch_size=16)
+            vectors = self.encoder.embed([embedding_text(doc, p) for p in parts], batch_size=16)
             points = [
                 models.PointStruct(
                     id=str(uuid.uuid5(uuid.NAMESPACE_URL, f"{self.collection}:{doc['id']}:{i}")),
                     vector=v.tolist(),
-                    payload={"house": doc["house_id"], "doc": doc["id"], "chunk": i},
+                    payload={
+                        "house": doc["house_id"],
+                        "doc": doc["id"],
+                        "chunk": i,
+                        "embedding_version": EMBEDDING_VERSION,
+                    },
                 )
                 for i, v in enumerate(vectors)
             ]
@@ -112,6 +141,9 @@ class Search:
             }
         conditions = [models.FieldCondition(key="house", match=models.MatchValue(value=house))]
         conditions.append(models.FieldCondition(key="doc", match=models.MatchAny(any=available)))
+        conditions.append(
+            models.FieldCondition(key="embedding_version", match=models.MatchValue(value=EMBEDDING_VERSION))
+        )
         with self.lock:
             vector = next(self.encoder.query_embed(query)).tolist()
             result = self.client.query_points(
@@ -119,7 +151,7 @@ class Search:
                 query=vector,
                 limit=max(1, min(limit, 8)),
                 query_filter=models.Filter(must=conditions),
-                score_threshold=0.45,
+                score_threshold=MIN_SCORE,
             )
         found = []
         for hit in result.points:
@@ -155,7 +187,7 @@ class Search:
             "status": "candidates" if found else "no_matches",
             "message": "Найдены кандидаты; проверьте соответствие вопросу"
             if found
-            else "Подходящих фрагментов по этому запросу не найдено. Можно уточнить фразу или добавить документ.",
-            "min_score": 0.45,
-            "note": "Сходство не подтверждает достоверность или применимость документа",
+            else "По этой формулировке подходящих фрагментов не найдено. Это не доказывает отсутствие документа: попробуйте другую формулировку или уточните область поиска.",
+            "min_score": MIN_SCORE,
+            "note": "Сходство заголовка и текста с вопросом не подтверждает достоверность документа и не гарантирует, что в нём есть ответ. Прочитайте источник.",
         }

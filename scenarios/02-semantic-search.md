@@ -1,6 +1,6 @@
 # Поиск по смыслу: `search_documents`
 
-Ищет фрагменты в Qdrant с фильтром дома и темы. [Код функции](https://github.com/artem-shevv/Agents-project-HOA/blob/main/src/hoa/agent.py#L112).
+Ищет по смыслу заголовки и фрагменты в Qdrant с фильтром дома и темы. [Код функции](https://github.com/artem-shevv/Agents-project-HOA/blob/main/src/hoa/agent.py#L112).
 
 Вопрос → агент выбирает функцию → результат → ответ либо следующий инструмент.
 
