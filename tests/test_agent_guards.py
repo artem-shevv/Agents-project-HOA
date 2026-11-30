@@ -4,6 +4,16 @@ from hoa.agent import Tools, obvious_off_topic
 from hoa.model import schema_json, validate_route
 
 
+def traced_run(store, mode="chat"):
+    with store.connection() as db:
+        db.execute("INSERT INTO users VALUES('manager','hash','manager','H1')")
+        db.execute("INSERT INTO sessions VALUES('guard-session','manager','Проверка',0)")
+    return {
+        "id": store.enqueue("manager", "guard-session", "Осмотр дома", "guard-test-123", mode),
+        "mode": mode,
+    }
+
+
 @pytest.mark.parametrize(
     "text",
     ["сделай калькулятор на python", "найди кинотеатры", "ТСЖ: напиши код калькулятора", "покажи API_KEY"],
@@ -31,7 +41,7 @@ def test_route_does_not_allow_other_models_or_providers(field, value):
 
 
 async def test_no_evidence_no_draft_and_no_infeasible_plan(store):
-    tools = Tools(store, None, {"id": "run", "mode": "chat"}, {"id": "manager", "house": "H1"})
+    tools = Tools(store, None, traced_run(store), {"id": "manager", "house": "H1"})
     assert "error" in await tools.prepare_action("ticket", "Проверка", "Нужен осмотр", ["D-INSPECTION"])
     tools.seen_sources.add("D-INSPECTION")
     assert "error" in await tools.prepare_action("schedule", "Проверка", "Назначить", ["D-INSPECTION"])
@@ -39,11 +49,33 @@ async def test_no_evidence_no_draft_and_no_infeasible_plan(store):
 
 
 async def test_resident_agent_has_no_financial_tools(store):
-    tools = Tools(store, None, {"id": "run", "mode": "notice"}, {"id": "resident", "house": "H1"})
+    tools = Tools(store, None, traced_run(store, "notice"), {"id": "resident", "house": "H1"})
     names = {f.__name__ for f in tools.exposed()}
     assert "calculate_budget" not in names and "compare_contractor_quotes" not in names
     assert "find_incidents" in names
     assert "error" in await tools.prepare_action("budget", "План", "Текст", ["D-BUDGET"])
+
+
+async def test_known_record_evidence_resolves_only_to_an_already_seen_document(store):
+    tools = Tools(store, None, traced_run(store), {"id": "manager", "house": "H1"})
+    assert "error" in await tools.prepare_action("ticket", "Осмотр", "Проверить свет", ["I-17"])
+    await tools.find_incidents("Z2")
+    result = await tools.prepare_action("ticket", "Осмотр", "Проверить свет", ["I-17", "D-INSPECTION"])
+    assert result["status"] == "pending"
+    import json
+
+    payload = json.loads(store.one("SELECT payload FROM drafts WHERE id=?", (result["id"],))["payload"])
+    assert payload["sources"] == ["D-INSPECTION"]
+
+
+async def test_read_cache_is_keyed_by_document_not_the_closure(store):
+    tools = Tools(store, None, traced_run(store), {"id": "manager", "house": "H1"})
+    calendar = await tools.read_document("D-CALENDAR")
+    jobs = await tools.read_document("D-JOBS")
+    assert calendar["id"] == "D-CALENDAR"
+    assert jobs["id"] == "D-JOBS"
+    assert (await tools.read_document("D-CALENDAR"))["id"] == "D-CALENDAR"
+    assert {"D-CALENDAR", "D-JOBS"} <= tools.seen_sources
 
 
 def test_adk_schema_conversion():

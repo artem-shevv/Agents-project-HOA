@@ -75,7 +75,14 @@ def main():
             for x in c.get("/drafts", headers=manager).json()
             if x["run"] == schedule_run["id"] and x["kind"] == "schedule"
         )
-        r = c.post(f"/drafts/{draft['id']}/decision", headers=manager, json={"approve": True})
+        r = c.post(
+            f"/drafts/{draft['id']}/decision",
+            headers=manager,
+            json={
+                "approve": True,
+                "selected_items": [r["job"] for r in draft["payload"]["validated_plan"]["schedule"]],
+            },
+        )
         r.raise_for_status()
         case = next(x for x in c.get("/cases", headers=resident).json() if x["id"] == case["id"])
         assert case["status"] == "scheduled" and case["work"]["crew_name"] and case["work"]["starts_at"]

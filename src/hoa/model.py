@@ -2,14 +2,16 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 from collections.abc import AsyncGenerator, Awaitable, Callable
 
+import httpx
 from google.adk.models.base_llm import BaseLlm
 from google.adk.models.llm_request import LlmRequest
 from google.adk.models.llm_response import LlmResponse
 from google.genai import types
-from openai import AsyncOpenAI, DefaultAsyncHttpxClient
+from openai import APIConnectionError, AsyncOpenAI, DefaultAsyncHttpxClient
 from pydantic import PrivateAttr
 
 from hoa.config import BASE_URL, MODEL, PROVIDER, provider_config
@@ -82,7 +84,7 @@ class PolzaLlm(BaseLlm):
             api_key=key,
             base_url=BASE_URL,
             max_retries=0,
-            timeout=55,
+            timeout=httpx.Timeout(75, connect=15, write=20, pool=15),
             http_client=DefaultAsyncHttpxClient(
                 follow_redirects=False, event_hooks={"request": [request_hook], "response": [response_hook]}
             ),
@@ -105,9 +107,34 @@ class PolzaLlm(BaseLlm):
         }
         if tools:
             options.update(tools=tools, tool_choice="auto")
-        result = await self._client.chat.completions.create(**options)
+        try:
+            result = await self._client.chat.completions.create(**options)
+        except APIConnectionError as exc:
+            # Only a failed DNS/TCP/TLS connection is safe to repeat: no HTTP body
+            # was sent. Never retry a read/write failure or an upstream HTTP error.
+            if not isinstance(exc.__cause__, (httpx.ConnectTimeout, httpx.ConnectError)):
+                raise
+            await self._observer(
+                "status",
+                {
+                    "message": "Соединение с Polza не установлено. Повторяю подключение один раз; запрос ещё не был отправлен."
+                },
+            )
+            await asyncio.sleep(0.5)
+            result = await self._client.chat.completions.create(**options)
         if not result.choices or result.usage is None:
             raise ValueError("Модель не вернула ответ или usage")
+        choice = result.choices[0]
+        await self._observer(
+            "model_result",
+            {
+                "call": self._calls,
+                "finish_reason": choice.finish_reason,
+                "tool_calls": len(choice.message.tool_calls or []),
+            },
+        )
+        if choice.finish_reason == "length":
+            raise ValueError("Ответ модели обрезан лимитом токенов; сократите запрос или разделите задачу")
         return result
 
     async def generate_content_async(
@@ -170,7 +197,17 @@ class PolzaLlm(BaseLlm):
                         },
                     }
                 )
-        result = await self.complete(messages, tools)
+        if self._calls >= 8:
+            # Gate + seven reasoning/tool turns leave one bounded final answer turn.
+            tools = []
+            messages.append(
+                {
+                    "role": "system",
+                    "content": "Заверши проверку сейчас по уже полученным данным. Инструменты недоступны. Укажи, что удалось проверить, что осталось неизвестным и создан ли черновик. Не выдумывай результат.",
+                }
+            )
+            await self._observer("status", {"message": "Завершаю ответ по собранным данным"})
+        result = await self.complete(messages, tools, max_tokens=3600)
         message = result.choices[0].message
         parts = []
         if message.content:

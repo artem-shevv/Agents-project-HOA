@@ -8,6 +8,10 @@ from datetime import datetime, timedelta
 
 STATUS = {
     "pending": "Ожидает согласования",
+    "partial": "Согласована часть пунктов",
+    "superseded": "Заменён новым вариантом",
+    "PARTIAL": "Согласована часть исходного плана",
+    "item_approved": "Согласован",
     "approved": "Одобрено, требуется назначение",
     "rejected": "Отклонено, нужна доработка",
     "awaiting_approval": "На согласовании",
@@ -59,6 +63,12 @@ KINDS = {
     "budget": "Бюджет",
 }
 FIELDS = {
+    "days_until_due": "Дней до срока",
+    "due_state": "Состояние срока",
+    "delta_kwh": "Изменение объёма, кВт·ч",
+    "item_review": "Согласование пункта",
+    "rate_rub": "Тариф, ₽/кВт·ч",
+    "tariff_source": "Основание тарифа",
     "id": "Объект",
     "house_id": "Дом",
     "source_id": "Документ-основание",

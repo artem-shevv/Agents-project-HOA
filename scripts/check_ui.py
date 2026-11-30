@@ -15,8 +15,12 @@ def main():
     assert button(app, "Войти как житель") and button(app, "Войти как менеджер")
     button(app, "Войти как менеджер").click().run(timeout=25)
     assert not app.exception
+    for scenario in __import__("hoa.scenarios", fromlist=["SCENARIOS"]).SCENARIOS:
+        app.radio(key="evaluation_scenario").set_value(scenario).run(timeout=25)
+        assert not app.exception, scenario
+        print("Agent workspace:", scenario, "PASS", flush=True)
     for page in ["График бригад", "Документы", "Согласование", "Планы", "Обращения и работы"]:
-        app.radio[0].set_value(page).run(timeout=25)
+        app.radio(key="page").set_value(page).run(timeout=25)
         assert not app.exception, page
         if page == "Документы":
             assert app.text_input[0].label == "Что вы хотите узнать?"
@@ -28,7 +32,7 @@ def main():
     button(app, "Войти как житель").click().run(timeout=25)
     assert not app.exception
     assert any("отключение холодной воды" in h.value.lower() for h in app.subheader)
-    app.radio[0].set_value("Мои обращения").run(timeout=25)
+    app.radio(key="page").set_value("Мои обращения").run(timeout=25)
     assert not app.exception
     print("Resident demo login, water notification and cases: PASS")
 

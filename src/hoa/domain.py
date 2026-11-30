@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from calendar import monthrange
 from datetime import date, datetime, timedelta
 from statistics import mean
 
@@ -51,6 +52,9 @@ class Domain:
                     "baseline": round(baseline, 2) if baseline is not None else None,
                     "baseline_periods": [r["period"] for r in baseline_rows],
                     "change_percent": pct,
+                    "delta_kwh": round(last["quantity"] - baseline, 2)
+                    if valid and baseline is not None
+                    else None,
                     "flag": "insufficient_data"
                     if not valid
                     else "investigate"
@@ -64,6 +68,7 @@ class Domain:
             "zones": result,
             "method": "Среднее трёх предыдущих достоверных месяцев; порог роста 25%",
             "limitation": "Рост потребления сам по себе не доказывает причину. Сопоставьте осмотры и заявки.",
+            "causal_status": "Причина перерасхода НЕ доказана. Осмотр подтверждает неисправность, но не её вклад в расход. Любая связь — гипотеза до контрольного замера.",
         }
 
     def incidents(self, zone_id="all") -> dict:
@@ -71,6 +76,36 @@ class Domain:
             "incidents": [r for r in self.rows("incident") if zone_id in {"all", r["zone_id"]}],
             "note": "Совпадение зоны не доказывает, что сообщение относится к известному событию.",
         }
+
+    def cost_ledger(self):
+        """Display ledger: historical effective rates, never invented missing readings."""
+        trusted = {r["id"] for r in self.rows("registry") if r["trusted"]}
+        result = []
+        for reading in self.rows("reading"):
+            year, month = map(int, reading["period"][:7].split("-"))
+            at = date(year, month, monthrange(year, month)[1]).isoformat()
+            rates = [
+                r
+                for r in self.rows("regulation")
+                if r["source_registry"] in trusted
+                and r["status"] in {"effective", "published"}
+                and r["scope"] == "common_property"
+                and r["effective_from"] <= at
+                and (not r["effective_to"] or at <= r["effective_to"])
+            ]
+            rate = rates[0] if len(rates) == 1 else None
+            valid = reading["status"] == "verified" and reading["quantity"] is not None
+            result.append(
+                {
+                    **reading,
+                    "rate_rub": rate["kopecks_per_unit"] / 100 if rate else None,
+                    "cost_rub": round(reading["quantity"] * rate["kopecks_per_unit"] / 100, 2)
+                    if valid and rate
+                    else None,
+                    "tariff_source": rate["source_id"] if rate else None,
+                }
+            )
+        return result
 
     def tariffs(self, at_date: str = "next_month") -> dict:
         clock = date.fromisoformat(self.store.meta("as_of"))
@@ -167,12 +202,22 @@ class Domain:
 
         jobs, crews = Workflow(self.store).jobs(self.house), self.rows("crew")
         booked = self.store.all("SELECT * FROM assignments WHERE house=?", (self.house,))
+        already_assigned = [
+            {
+                "title": r["title"],
+                "starts_at": r["starts_at"],
+                "ends_at": r["ends_at"],
+                "reason": "Уже назначено ранее; исключено из нового расчёта",
+            }
+            for r in booked
+        ]
         if not jobs:
             return {
                 "status": "EMPTY",
                 "schedule": [],
                 "note": "Все известные работы уже назначены",
                 "sources": ["D-CALENDAR"],
+                "already_assigned": already_assigned,
             }
         horizon = max(j["deadline"] for j in jobs)
         model = cp_model.CpModel()
@@ -269,6 +314,7 @@ class Domain:
             + " 08:00 Europe/Moscow",
             "note": "Часовые слоты. Учитываются смены, занятость, квалификация, поставка и зависимости. Это проект графика.",
             "sources": ["D-CALENDAR", "D-JOBS"],
+            "already_assigned": already_assigned,
         }
 
     def budget(self, limit_rub: int) -> dict:
@@ -314,6 +360,7 @@ class Domain:
     def decisions(self) -> dict:
         result = []
         for r in self.rows("decision"):
+            days = (date.fromisoformat(r["due"]) - date.fromisoformat(self.store.meta("as_of"))).days
             doc = self.store.one(
                 "SELECT payload FROM documents WHERE id=? AND house=?", (r["completion_doc"], self.house)
             )
@@ -327,6 +374,14 @@ class Domain:
                     if r["task_status"] == "closed"
                     else "pending",
                     "overdue": not confirmed and r["due"] < self.store.meta("as_of"),
+                    "days_until_due": days,
+                    "due_state": "Подтверждено"
+                    if confirmed
+                    else "Просрочено"
+                    if days < 0
+                    else "Срок сегодня; ещё не просрочено"
+                    if days == 0
+                    else f"До срока {days} дн.",
                 }
             )
         return {"decisions": result, "note": "Закрытый статус задачи не заменяет подтверждающий акт."}

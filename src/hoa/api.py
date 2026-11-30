@@ -19,6 +19,7 @@ from hoa.config import Settings, env
 from hoa.domain import Domain
 from hoa.importer import import_dataset
 from hoa.presentation import catalog
+from hoa.scenarios import SCENARIOS
 from hoa.search import Search
 from hoa.store import Store, uid, verify_password
 from hoa.workflow import Workflow
@@ -37,6 +38,7 @@ class Question(BaseModel):
     session_id: str
     text: str = Field(min_length=3, max_length=4000)
     nonce: str = Field(min_length=8, max_length=80)
+    scenario: str = "all"
 
 
 class Notice(BaseModel):
@@ -50,6 +52,7 @@ class Decision(BaseModel):
     reason: str = Field(default="", max_length=2000)
     due_date: str | None = None
     work_spec: dict | None = None
+    selected_items: list[str] | None = Field(default=None, max_length=100)
 
 
 class DemoLogin(BaseModel):
@@ -232,10 +235,12 @@ def create_app(
     @app.post("/runs", status_code=202)
     def new_run(body: Question, user=Depends(manager)):
         own_session(body.session_id, user)
+        if body.scenario != "all" and body.scenario not in SCENARIOS:
+            raise HTTPException(422, "Неизвестный сценарий")
         if not state["ready"]:
             raise HTTPException(503, "Готовится семантический индекс. Подождите или проверьте статус системы")
         try:
-            id = store.enqueue(user["id"], body.session_id, body.text, body.nonce)
+            id = store.enqueue(user["id"], body.session_id, body.text, body.nonce, scenario=body.scenario)
         except ValueError as exc:
             raise HTTPException(429, str(exc)) from None
         return {"id": id, "status": "queued"}
@@ -332,7 +337,8 @@ def create_app(
             "consumption": domain.consumption(),
             "decisions": domain.decisions(),
             "pending_drafts": store.one(
-                "SELECT count(*) AS n FROM drafts WHERE house=? AND status='pending'", (user["house"],)
+                "SELECT count(*) AS n FROM drafts WHERE house=? AND status IN ('pending','partial')",
+                (user["house"],),
             )["n"],
             "incidents": domain.incidents(),
             "system": state,
@@ -341,10 +347,16 @@ def create_app(
 
     @app.get("/records/{kind}")
     def records(
-        kind: Literal["reading", "quote", "crew", "job", "budget", "regulation", "decision", "incident"],
+        kind: Literal[
+            "reading", "quote", "scope", "crew", "job", "budget", "regulation", "decision", "incident"
+        ],
         user=Depends(manager),
     ):
         return store.records(user["house"], kind)
+
+    @app.get("/ledger")
+    def ledger(user=Depends(manager)):
+        return Domain(store, user["house"]).cost_ledger()
 
     @app.get("/documents")
     def documents(user=Depends(manager)):
@@ -447,6 +459,13 @@ def create_app(
 
     @app.post("/drafts/{id}/decision")
     def confirm(id: str, body: Decision, user=Depends(manager)):
+        draft = store.one("SELECT kind,payload FROM drafts WHERE id=? AND house=?", (id, user["house"]))
+        if draft and draft["kind"] in {"budget", "schedule"}:
+            plan = json.loads(draft["payload"]).get("validated_plan", {})
+            if (plan.get("schedule") or plan.get("selected")) and body.selected_items is None:
+                raise HTTPException(
+                    409, "Явно выберите пункты для решения; весь план не подтверждается автоматически"
+                )
         try:
             return flow.decide(
                 id,
@@ -456,6 +475,7 @@ def create_app(
                 reason=body.reason,
                 due_date=body.due_date,
                 work_spec=body.work_spec,
+                selected_items=body.selected_items,
             )
         except KeyError:
             raise HTTPException(404, "Черновик не найден") from None

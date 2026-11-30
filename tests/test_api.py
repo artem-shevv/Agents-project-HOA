@@ -190,6 +190,15 @@ def test_http_end_to_end_case_work_and_resident_calendar_updates(client):
     )
     assert (
         http.post(f"/drafts/{scheduled['id']}/decision", headers=manager, json={"approve": True}).status_code
+        == 409
+    )
+    assert store.one("SELECT count(*) AS n FROM assignments")["n"] == 0
+    assert (
+        http.post(
+            f"/drafts/{scheduled['id']}/decision",
+            headers=manager,
+            json={"approve": True, "selected_items": [r["job"] for r in plan["schedule"]]},
+        ).status_code
         == 200
     )
     case = http.get("/cases", headers=resident).json()[0]

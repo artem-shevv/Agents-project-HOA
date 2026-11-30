@@ -1,0 +1,129 @@
+{
+  "checked_at": "2026-11-30T11:37:20.740871+00:00",
+  "scope": "Реальное выполнение и наблюдаемые вызовы инструментов. Галочка не заменяет проверку смысла ответа по критериям сценария.",
+  "model": "deepseek/deepseek-v4-flash",
+  "requested_provider": "streamlake/fp8",
+  "allow_fallbacks": false,
+  "actual_provider_reported": false,
+  "pytest_passed": 68,
+  "cases": [
+    {
+      "scenario": "consumption",
+      "pass": true,
+      "status": "done",
+      "seconds": 19.1,
+      "tools": [
+        "analyze_consumption",
+        "find_incidents",
+        "read_document"
+      ],
+      "recovered_tool_errors": [],
+      "route_ok": true,
+      "model_calls": 4
+    },
+    {
+      "scenario": "tariffs",
+      "pass": true,
+      "status": "done",
+      "seconds": 39.2,
+      "tools": [
+        "analyze_consumption",
+        "check_tariffs",
+        "get_house_context",
+        "read_document",
+        "search_documents"
+      ],
+      "recovered_tool_errors": [],
+      "route_ok": true,
+      "model_calls": 6
+    },
+    {
+      "scenario": "incidents",
+      "pass": true,
+      "status": "done",
+      "seconds": 17.1,
+      "tools": [
+        "find_incidents",
+        "get_house_context",
+        "prepare_action",
+        "read_document",
+        "search_documents"
+      ],
+      "recovered_tool_errors": [],
+      "route_ok": true,
+      "model_calls": 5
+    },
+    {
+      "scenario": "quotes",
+      "pass": true,
+      "status": "done",
+      "seconds": 16.1,
+      "tools": [
+        "compare_contractor_quotes",
+        "read_document"
+      ],
+      "recovered_tool_errors": [],
+      "route_ok": true,
+      "model_calls": 4
+    },
+    {
+      "scenario": "schedule",
+      "pass": true,
+      "status": "done",
+      "seconds": 30.1,
+      "tools": [
+        "find_incidents",
+        "get_house_context",
+        "plan_maintenance",
+        "prepare_action",
+        "read_document",
+        "search_documents"
+      ],
+      "recovered_tool_errors": [],
+      "route_ok": true,
+      "model_calls": 6
+    },
+    {
+      "scenario": "budget",
+      "pass": true,
+      "status": "done",
+      "seconds": 17.1,
+      "tools": [
+        "calculate_budget",
+        "get_house_context",
+        "prepare_action",
+        "read_document"
+      ],
+      "recovered_tool_errors": [],
+      "route_ok": true,
+      "model_calls": 5
+    },
+    {
+      "scenario": "decisions",
+      "pass": true,
+      "status": "done",
+      "seconds": 16.1,
+      "tools": [
+        "check_meeting_decisions",
+        "read_document"
+      ],
+      "recovered_tool_errors": [],
+      "route_ok": true,
+      "model_calls": 4
+    },
+    {
+      "scenario": "documents",
+      "pass": true,
+      "status": "done",
+      "seconds": 15.1,
+      "tools": [
+        "get_house_context",
+        "read_document",
+        "search_documents"
+      ],
+      "recovered_tool_errors": [],
+      "route_ok": true,
+      "model_calls": 4
+    }
+  ]
+}

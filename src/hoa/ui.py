@@ -14,6 +14,7 @@ import pandas as pd
 import streamlit as st
 
 from hoa.presentation import DOC_NAMES, FIELDS, KINDS, STATUS, document_text, readable, value
+from hoa.scenario_ui import render as scenario_workspace
 
 API = os.getenv("API_URL", "http://localhost:8000")
 st.set_page_config(page_title="Тихий двор · ТСЖ", page_icon="🏡", layout="wide")
@@ -41,7 +42,10 @@ def api(method, path, body=None, *, raw=False):
             st.session_state.pop("token", None)
             st.rerun()
         if not response.is_success:
-            detail = response.json().get("detail", "Не удалось выполнить запрос")
+            try:
+                detail = response.json().get("detail", "Не удалось выполнить запрос")
+            except ValueError:
+                detail = "Сервис не смог обработать запрос. Обновите страницу или повторите позже."
             st.error(detail if isinstance(detail, str) else "Проверьте введённые данные")
             return None
         return response.content if raw else response.json()
@@ -65,7 +69,11 @@ def table(rows, columns=None):
         return
     keys = columns or [k for k in rows[0] if k not in {"id", "house_id", "kind", "source_id"}]
     data = [{FIELDS.get(k, k): value(r.get(k), NAMES) for k in keys} for r in rows]
-    st.dataframe(pd.DataFrame(data), hide_index=True, width="stretch")
+    frame = pd.DataFrame(data)
+    for column in frame.columns:
+        if frame[column].map(type).nunique() > 1:
+            frame[column] = frame[column].astype(str)
+    st.dataframe(frame, hide_index=True, width="stretch")
 
 
 def sources(ids):
@@ -84,7 +92,11 @@ def plan_view(plan):
     if plan.get("status"):
         st.info(STATUS.get(plan["status"], plan["status"]))
     if "schedule" in plan:
-        table(plan["schedule"], ["title", "crew", "starts_at", "ends_at"])
+        table(
+            plan["schedule"],
+            ["title", "crew", "starts_at", "ends_at"]
+            + (["item_review"] if any("item_review" in r for r in plan["schedule"]) else []),
+        )
         st.caption(
             "Учитываются квалификация, смены, занятость, поставки и порядок работ. Назначение появится в календаре после утверждения."
         )
@@ -93,7 +105,11 @@ def plan_view(plan):
         a.metric("Лимит", f"{plan['limit_rub']:,} ₽")
         b.metric("Расходы", f"{plan['total_rub']:,} ₽")
         c.metric("Остаток", f"{plan['remaining_rub']:,} ₽")
-        table(plan["selected"], ["title", "cost_rub", "mandatory"])
+        table(
+            plan["selected"],
+            ["title", "cost_rub", "mandatory"]
+            + (["item_review"] if any("item_review" in r for r in plan["selected"]) else []),
+        )
         if plan.get("deferred"):
             st.write("Отложенные расходы")
             table(plan["deferred"], ["title", "cost_rub"])
@@ -116,6 +132,7 @@ TOOLS = {
     "plan_maintenance": "Подбор бригад и времени работ",
     "calculate_budget": "Расчёт бюджета",
     "check_meeting_decisions": "Проверка исполнения решений собрания",
+    "prepare_action": "Подготовка черновика с основаниями",
 }
 
 
@@ -155,7 +172,7 @@ def tool_result(event):
     elif tool == "find_incidents":
         table(result["incidents"], ["title", "zone_id", "status", "evidence"])
     elif tool == "check_meeting_decisions":
-        table(result["decisions"], ["title", "due", "evidence_status", "completion_doc"])
+        table(result["decisions"], ["title", "due", "due_state", "evidence_status", "completion_doc"])
     elif tool == "read_document":
         st.text(document_text(result, NAMES))
     elif tool == "search_documents":
@@ -164,6 +181,8 @@ def tool_result(event):
             st.text(readable(hit["text"], NAMES))
     elif tool == "get_house_context":
         st.write("Данные и документы дома загружены. Дата расчёта: " + result["as_of"])
+    elif tool == "prepare_action":
+        st.write(result.get("message", "Черновик сохранён"))
     sources(event.get("sources", []))
 
 
@@ -206,6 +225,8 @@ def watch(id):
                                 log.append(data)
                             elif kind == "draft":
                                 st.info("Документ готов к проверке менеджером в разделе «Согласование».")
+                            elif kind == "status":
+                                status.update(label=data["message"])
                             elif kind == "end":
                                 done = data["status"] in {"done", "refused"}
                                 status.update(
@@ -303,7 +324,16 @@ with st.sidebar:
     st.title("🏡 Тихий двор")
     st.caption("Личный кабинет менеджера" if MANAGER else "Личный кабинет жильца")
     pages = (
-        ["Обзор", "Помощник", "Обращения и работы", "График бригад", "Документы", "Согласование", "Планы"]
+        [
+            "Проверка агента",
+            "Обзор",
+            "Помощник",
+            "Обращения и работы",
+            "График бригад",
+            "Документы",
+            "Согласование",
+            "Планы",
+        ]
         if MANAGER
         else ["Уведомления", "Мои обращения"]
     )
@@ -318,7 +348,10 @@ with st.sidebar:
     health = api("GET", "/health") or {}
     st.caption("🟢 Сервис готов" if health.get("ready") else "🟡 Подготавливается поиск документов")
 
-if page == "Обзор":
+if page == "Проверка агента":
+    scenario_workspace(api, NAMES, table, tool_result, watch, TOOLS, health.get("ready", False))
+
+elif page == "Обзор":
     data = api("GET", "/overview")
     if not data:
         st.stop()
@@ -398,6 +431,10 @@ elif page == "Помощник":
                 watch(run["id"])
             else:
                 st.error(run["error"] or "Запрос не завершён")
+                if st.button("Показать выполненные проверки", key="failed-trace-" + run["id"]):
+                    for event in api("GET", f"/runs/{run['id']}/trace") or []:
+                        if event["type"] == "tool_result":
+                            tool_result(event["data"])
     prompt = st.chat_input(
         "Например: составь график работ по одобренным заявкам", disabled=not health.get("ready")
     )
@@ -650,12 +687,14 @@ elif page == "График бригад":
 
 elif page == "Согласование":
     st.title("Документы на согласовании")
+    if feedback := st.session_state.pop("decision_feedback", None):
+        st.success(feedback)
     st.caption(
         "Проверьте основания и расчёт. После отклонения задача останется в напоминаниях со сроком доработки."
     )
     history = st.toggle("Показать ранее рассмотренные документы", value=False)
     drafts = api("GET", "/drafts") or []
-    visible = [d for d in drafts if history or d["status"] == "pending"]
+    visible = [d for d in drafts if history or d["status"] in {"pending", "partial"}]
     if not visible:
         st.info("Нет документов, ожидающих решения. Незавершённые задачи остаются на обзоре.")
     for d in visible:
@@ -664,13 +703,57 @@ elif page == "Согласование":
             st.subheader(readable(p["title"], NAMES))
             st.caption(KINDS[d["kind"]] + " · " + STATUS.get(d["status"], d["status"]))
             if p.get("validated_plan"):
-                plan_view(p["validated_plan"])
+                display_plan = dict(p["validated_plan"])
+                rows_key = "schedule" if "schedule" in display_plan else "selected"
+                id_key = "job" if rows_key == "schedule" else "id"
+                if rows_key in display_plan:
+                    display_plan[rows_key] = [
+                        {
+                            **r,
+                            "item_review": "item_approved"
+                            if d["status"] == "approved" or r[id_key] in p.get("approved_items", [])
+                            else "rejected"
+                            if r[id_key] in p.get("rejected_items", [])
+                            or (d["status"] == "rejected" and "approved_items" not in p)
+                            else "pending",
+                        }
+                        for r in display_plan[rows_key]
+                    ]
+                plan_view(display_plan)
             else:
                 st.write(readable(p["body"], NAMES))
             sources(p.get("sources", []))
-            if d["status"] == "pending":
+            if (
+                d["status"] == "partial"
+                and p.get("rejected_items")
+                and st.button("Вернуть отклонённые пункты на согласование", key="reopen-items-" + d["id"])
+            ):
+                if api("POST", f"/drafts/{d['id']}/reopen"):
+                    st.rerun()
+            if d["status"] in {"pending", "partial"}:
                 with st.form("approve-" + d["id"]):
                     spec = None
+                    selected_items = None
+                    plan = p.get("validated_plan", {})
+                    plan_rows = plan.get("schedule", plan.get("selected", []))
+                    if plan_rows:
+                        item_key = "job" if d["kind"] == "schedule" else "id"
+                        reviewed = set(p.get("approved_items", [])) | set(p.get("rejected_items", []))
+                        choices = {
+                            r[item_key]: readable(r["title"], NAMES)
+                            for r in plan_rows
+                            if r[item_key] not in reviewed
+                        }
+                        selected_items = st.multiselect(
+                            "Пункты для этого решения",
+                            list(choices),
+                            format_func=lambda x: choices[x],
+                            key="items-" + d["id"],
+                            help="Ничего не выбрано заранее. Решение относится только к указанным пунктам.",
+                        )
+                        st.caption(
+                            f"Уже одобрено: {len(p.get('approved_items', []))}. Возвращено: {len(p.get('rejected_items', []))}. Остальные пункты требуют отдельного решения."
+                        )
                     if d["kind"] == "ticket":
                         st.write("Параметры для подбора бригады")
                         skill = st.selectbox(
@@ -693,10 +776,20 @@ elif page == "Согласование":
                     reason = st.text_input("Комментарий к решению / что исправить")
                     due = st.date_input("Срок доработки при отклонении", date.today() + timedelta(days=7))
                     a, b = st.columns(2)
-                    yes = a.form_submit_button("Утвердить", type="primary")
-                    no = b.form_submit_button("Вернуть на доработку")
+                    yes = a.form_submit_button(
+                        "Утвердить выбранные пункты" if plan_rows else "Утвердить",
+                        type="primary",
+                        key="approve-yes-" + d["id"],
+                    )
+                    no = b.form_submit_button(
+                        "Вернуть выбранное на доработку" if plan_rows else "Вернуть на доработку",
+                        key="approve-no-" + d["id"],
+                    )
                     if yes or no:
-                        if yes and d["kind"] == "ticket" and not spec["skill"]:
+                        if plan_rows and not selected_items:
+                            st.warning("Выберите пункты, к которым относится решение")
+                            result = None
+                        elif yes and d["kind"] == "ticket" and not spec["skill"]:
                             st.warning("Укажите нужную специализацию бригады перед утверждением")
                             result = None
                         else:
@@ -708,9 +801,14 @@ elif page == "Согласование":
                                     "reason": reason,
                                     "due_date": due.isoformat(),
                                     "work_spec": spec,
+                                    "selected_items": selected_items,
                                 },
                             )
                         if result:
+                            st.session_state.decision_feedback = (
+                                "Решение сохранено только для выбранного документа"
+                                + (f" и {len(selected_items)} выбранных пунктов." if selected_items else ".")
+                            )
                             st.rerun()
             elif d["status"] == "rejected" and st.button("Вернуть на согласование", key="reopen-" + d["id"]):
                 if api("POST", f"/drafts/{d['id']}/reopen"):
@@ -726,6 +824,10 @@ elif page == "Планы":
         with st.container(border=True):
             st.subheader(readable(p["title"], NAMES))
             if p.get("validated_plan"):
+                if p.get("partial_approval"):
+                    st.warning(
+                        "Согласована только часть пунктов. Полный план ещё требует решения; обязательные статьи бюджета могут оставаться на согласовании."
+                    )
                 plan_view(p["validated_plan"])
             else:
                 st.write(readable(p["body"], NAMES))

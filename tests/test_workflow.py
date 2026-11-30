@@ -103,3 +103,68 @@ def test_outages_visible_to_resident_without_financial_documents(store):
     notifications = Workflow(store).notifications("H1", "resident")
     assert any("вод" in n["title"].lower() for n in notifications)
     assert not Workflow(store).notifications("H2", "resident")
+
+
+def test_approve_one_schedule_item_leaves_others_pending(store):
+    flow = Workflow(store)
+    plan = Domain(store, "H1").schedule()
+    draft = store.draft(
+        "H1", "manager", "one-item", "schedule", {"title": "График", "body": "Работы", "validated_plan": plan}
+    )
+    first = min(plan["schedule"], key=lambda r: r["start"])["job"]
+    result = flow.decide(draft["id"], "H1", "manager", True, selected_items=[first])
+    assert result["status"] == "partial"
+    assert [a["job_id"] for a in flow.calendar("H1")["assignments"]] == [first]
+    assert flow.obligations("H1")[0]["status"] == "awaiting_approval"
+    flow.decide(draft["id"], "H1", "manager", True, selected_items=[first])
+    assert len(flow.calendar("H1")["assignments"]) == 1
+    remaining = [r["job"] for r in plan["schedule"] if r["job"] != first]
+    assert flow.decide(draft["id"], "H1", "manager", True, selected_items=remaining)["status"] == "approved"
+    assert len(flow.calendar("H1")["assignments"]) == len(plan["schedule"])
+
+
+def test_approve_one_budget_item_does_not_approve_other_drafts(store):
+    plan = Domain(store, "H1").budget(155000)
+    draft = store.draft(
+        "H1", "manager", "budget-items", "budget", {"title": "Бюджет", "body": "План", "validated_plan": plan}
+    )
+    other = store.draft("H1", "manager", "other-ticket", "ticket", {"title": "Осмотр", "body": "Проверить"})
+    item = plan["selected"][0]["id"]
+    flow = Workflow(store)
+    with pytest.raises(ValueError):
+        flow.decide(draft["id"], "H1", "manager", True, selected_items=[])
+    flow.decide(draft["id"], "H1", "manager", True, selected_items=[item])
+    assert store.one("SELECT status FROM drafts WHERE id=?", (other["id"],))["status"] == "pending"
+    import json
+
+    published = json.loads(
+        store.one("SELECT payload FROM publications WHERE draft=?", (draft["id"],))["payload"]
+    )
+    assert [r["id"] for r in published["validated_plan"]["selected"]] == [item]
+    assert published["partial_approval"] is True
+
+
+def test_partial_rejection_keeps_reminder_and_reopen_preserves_approved_items(store):
+    plan = Domain(store, "H1").budget(155000)
+    draft = store.draft(
+        "H1", "manager", "mixed-budget", "budget", {"title": "Бюджет", "body": "План", "validated_plan": plan}
+    )
+    ids = [r["id"] for r in plan["selected"]]
+    flow = Workflow(store)
+    flow.decide(draft["id"], "H1", "manager", True, selected_items=[ids[0]])
+    flow.decide(
+        draft["id"],
+        "H1",
+        "manager",
+        False,
+        selected_items=[ids[1]],
+        reason="Уточнить сумму",
+        due_date="2026-12-05",
+    )
+    task = flow.obligations("H1")[0]
+    assert task["status"] == "needs_revision" and task["reason"] == "Уточнить сумму"
+    assert task["due_date"] == "2026-12-05"
+    assert flow.decide(draft["id"], "H1", "manager", True, selected_items=ids[2:])["status"] == "rejected"
+    flow.reopen(draft["id"], "H1")
+    assert flow.decide(draft["id"], "H1", "manager", True, selected_items=[ids[1]])["status"] == "approved"
+    assert not flow.obligations("H1")

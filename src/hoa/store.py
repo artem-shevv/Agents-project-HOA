@@ -87,6 +87,8 @@ class Store:
               entity TEXT NOT NULL, created REAL NOT NULL);
             CREATE TABLE IF NOT EXISTS login_attempts (ip TEXT PRIMARY KEY, count INTEGER, until REAL);
             """)
+            if "scenario" not in {r[1] for r in db.execute("PRAGMA table_info(runs)")}:
+                db.execute("ALTER TABLE runs ADD COLUMN scenario TEXT NOT NULL DEFAULT 'all'")
         from hoa.workflow import Workflow
 
         Workflow(self).init()
@@ -135,7 +137,7 @@ class Store:
                 (run, type, dump(data), time.time()),
             )
 
-    def enqueue(self, owner: str, session: str, prompt: str, nonce: str, mode="chat") -> str:
+    def enqueue(self, owner: str, session: str, prompt: str, nonce: str, mode="chat", scenario="all") -> str:
         with self.connection() as db:
             db.execute("BEGIN IMMEDIATE")
             old = db.execute("SELECT id FROM runs WHERE owner=? AND nonce=?", (owner, nonce)).fetchone()
@@ -150,8 +152,8 @@ class Store:
                 raise ValueError("Уже выполняются три запроса; дождитесь завершения")
             id = uid()
             db.execute(
-                "INSERT INTO runs(id,session,owner,prompt,mode,status,created,nonce) VALUES(?,?,?,?,?,'queued',?,?)",
-                (id, session, owner, prompt, mode, time.time(), nonce),
+                "INSERT INTO runs(id,session,owner,prompt,mode,status,created,nonce,scenario) VALUES(?,?,?,?,?,'queued',?,?,?)",
+                (id, session, owner, prompt, mode, time.time(), nonce, scenario),
             )
             return id
 

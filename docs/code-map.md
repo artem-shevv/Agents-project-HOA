@@ -6,6 +6,10 @@
 | Генерация одной командой без запуска сайта | [generate.cmd](../generate.cmd) |
 | Три сервиса и отдельные команды генерации/настройки | [compose.yaml](../compose.yaml) |
 | Страницы, формы, чат и SSE-клиент | [ui.py](../src/hoa/ui.py) |
+| Восемь областей проверки с данными, запросом и результатами | [scenario_ui.py](../src/hoa/scenario_ui.py) |
+| Области, доступные инструменты, запросы и критерии наблюдения | [scenarios.py](../src/hoa/scenarios.py) |
+| Простые проверки каждого инструмента и графы | [scenarios/](../scenarios/README.md) |
+| Реальная проверка восьми областей через Polza | [check_scenarios.py](../scripts/check_scenarios.py) |
 | HTTP API, роли, доступ, SSE и очередь | [api.py](../src/hoa/api.py) |
 | Агент ADK, инструменты, фильтр темы, черновики | [agent.py](../src/hoa/agent.py) |
 | Защищённый адаптер Polza → ADK | [model.py](../src/hoa/model.py) |

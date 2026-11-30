@@ -61,9 +61,12 @@ class Workflow:
             "ticket": "Рассмотреть заявку на работы",
             "notice": "Согласовать уведомление жильцам",
         }[kind]
-        status = {"pending": "awaiting_approval", "rejected": "needs_revision", "approved": "done"}[
-            draft["status"]
-        ]
+        status = {
+            "pending": "awaiting_approval",
+            "partial": "awaiting_approval",
+            "rejected": "needs_revision",
+            "approved": "done",
+        }[draft["status"]]
         due = (self.clock() + timedelta(days=7 if kind == "budget" else 2)).isoformat()
         existing = db.execute(
             "SELECT * FROM obligations WHERE house=? AND scope=?", (draft["house"], scope)
@@ -72,7 +75,8 @@ class Workflow:
             return
         if existing:
             db.execute(
-                "UPDATE drafts SET status='superseded' WHERE id=? AND status='pending'", (existing["draft"],)
+                "UPDATE drafts SET status='superseded' WHERE id=? AND status IN ('pending','partial')",
+                (existing["draft"],),
             )
         db.execute(
             """INSERT INTO obligations VALUES(?,?,?,?,?,?,?,'',?)
@@ -227,6 +231,9 @@ class Workflow:
                 raise KeyError(draft_id)
             if row["status"] == "approved":
                 raise ValueError("Утверждённый документ нельзя вернуть в черновики")
+            payload = json.loads(row["payload"])
+            payload.pop("rejected_items", None)
+            db.execute("UPDATE drafts SET payload=? WHERE id=?", (dump(payload), draft_id))
             db.execute("UPDATE drafts SET status='pending' WHERE id=?", (draft_id,))
             db.execute(
                 "UPDATE obligations SET status='awaiting_approval' WHERE draft=? AND house=?",
@@ -373,7 +380,9 @@ class Workflow:
                     raise ValueError("Нарушена зависимость работ")
         return selected
 
-    def decide(self, id, house, actor, approve, *, reason="", due_date=None, work_spec=None):
+    def decide(
+        self, id, house, actor, approve, *, reason="", due_date=None, work_spec=None, selected_items=None
+    ):
         if due_date:
             date.fromisoformat(due_date)
         with self.store.connection() as db:
@@ -381,19 +390,69 @@ class Workflow:
             row = db.execute("SELECT * FROM drafts WHERE id=? AND house=?", (id, house)).fetchone()
             if not row:
                 raise KeyError(id)
-            if row["status"] != "pending":
+            if row["status"] not in {"pending", "partial"}:
                 return dict(row)
             p = json.loads(row["payload"])
+            plan = p.get("validated_plan", {})
+            item_key = "schedule" if row["kind"] == "schedule" else "selected"
+            rows = plan.get(item_key, []) if row["kind"] in {"budget", "schedule"} else []
+            key = "job" if row["kind"] == "schedule" else "id"
+            all_ids = {r[key] for r in rows}
+            approved = set(p.get("approved_items", []))
+            rejected = set(p.get("rejected_items", []))
+            chosen = set(selected_items) if selected_items is not None else all_ids - approved - rejected
+            if selected_items is not None and (not chosen or not chosen <= all_ids):
+                raise ValueError("Выберите существующие пункты этого документа")
+            fresh = chosen - approved - rejected
+            if rows and not fresh:
+                return {"id": id, "status": row["status"]}
+            chosen_plan = {**plan, item_key: [r for r in rows if r[key] in fresh]}
             selected = (
-                self._validate_plan(db, house, p.get("validated_plan", {}))
-                if approve and row["kind"] == "schedule"
-                else None
+                self._validate_plan(db, house, chosen_plan) if approve and row["kind"] == "schedule" else None
             )
             status = "approved" if approve else "rejected"
+            publication_payload = p
+            if rows:
+                (approved if approve else rejected).update(fresh)
+                p.update(approved_items=sorted(approved), rejected_items=sorted(rejected))
+                remaining = all_ids - approved - rejected
+                status = "partial" if remaining else "rejected" if rejected else "approved"
+                approved_rows = [r for r in rows if r[key] in approved]
+                published_plan = {**plan, item_key: approved_rows}
+                if approved != all_ids:
+                    published_plan["status"] = "PARTIAL"
+                if row["kind"] == "budget":
+                    total = sum(r["cost_rub"] for r in approved_rows)
+                    published_plan.update(
+                        total_rub=total,
+                        remaining_rub=plan["limit_rub"] - total,
+                        deferred=[r for r in rows if r[key] not in approved] + plan.get("deferred", []),
+                    )
+                publication_payload = {
+                    **p,
+                    "validated_plan": published_plan,
+                    "partial_approval": approved != all_ids,
+                    "body": "Согласованы только явно выбранные пункты. Остальные требуют отдельного решения.",
+                }
+                db.execute("UPDATE drafts SET payload=? WHERE id=?", (dump(p), id))
+                for item in sorted(fresh):
+                    db.execute(
+                        "INSERT INTO audit(actor,action,entity,created) VALUES(?,?,?,?)",
+                        (
+                            actor,
+                            "approved_item" if approve else "rejected_item",
+                            id + ":" + item,
+                            time.time(),
+                        ),
+                    )
             if approve:
                 table = "tickets" if row["kind"] == "ticket" else "publications"
                 target = uid()
-                db.execute(f"INSERT INTO {table} VALUES(?,?,?,?)", (target, house, row["payload"], id))
+                db.execute(
+                    f"""INSERT INTO {table} VALUES(?,?,?,?)
+                           ON CONFLICT(draft) DO UPDATE SET payload=excluded.payload""",
+                    (target, house, dump(publication_payload), id),
+                )
                 if row["kind"] == "ticket":
                     spec = work_spec or {}
                     skill = spec.get("skill")
@@ -481,7 +540,17 @@ class Workflow:
             db.execute(
                 """UPDATE obligations SET status=?,reason=?,due_date=COALESCE(?,due_date)
                 WHERE draft=? AND house=? AND scope NOT LIKE 'schedule-ticket:%' """,
-                ("done" if approve else "needs_revision", reason, due_date, id, house),
+                (
+                    "done"
+                    if status == "approved"
+                    else "needs_revision"
+                    if rejected or not approve
+                    else "awaiting_approval",
+                    reason,
+                    due_date,
+                    id,
+                    house,
+                ),
             )
             if row["kind"] == "ticket" and not approve:
                 db.execute(

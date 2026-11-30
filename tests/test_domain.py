@@ -84,8 +84,22 @@ def test_closed_task_requires_a_completion_document(store):
     decisions = {r["id"]: r for r in Domain(store, "H1").decisions()["decisions"]}
     assert decisions["DEC-1"]["evidence_status"] == "closed_without_evidence"
     assert decisions["DEC-2"]["evidence_status"] == "confirmed"
+    assert not decisions["DEC-1"]["overdue"]
+    assert decisions["DEC-1"]["days_until_due"] == 0
+    assert "ещё не просрочено" in decisions["DEC-1"]["due_state"]
+    assert decisions["DEC-3"]["days_until_due"] == 2
 
 
 def test_house_filter_is_enforced(store):
     assert Domain(store, "H2").consumption()["zones"] == []
     assert Domain(store, "H2").incidents()["incidents"] == []
+
+
+def test_cost_ledger_uses_historical_trusted_rate_and_preserves_gaps(store):
+    ledger = Domain(store, "H1").cost_ledger()
+    for row in ledger:
+        if row["status"] != "verified" or row["quantity"] is None:
+            assert row["cost_rub"] is None
+        elif row["rate_rub"] is not None:
+            assert row["cost_rub"] == round(row["quantity"] * row["rate_rub"], 2)
+            assert row["tariff_source"] == "D-ACT-OLD"
