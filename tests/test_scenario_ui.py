@@ -60,6 +60,94 @@ def manager_app():
     return app
 
 
+def test_work_details_lead_to_an_editable_scoped_planning_task(ui_server):
+    from hoa.workflow import Workflow
+
+    flow = Workflow(ui_server)
+    draft = ui_server.draft(
+        "H1",
+        "manager",
+        "ui-work-chain",
+        "ticket",
+        {"title": "Проверить стояк", "body": "Жилец сообщил о протечке", "zone_id": "Z1"},
+    )
+    flow.decide(draft["id"], "H1", "manager", True)
+    work = flow.work_orders("H1")[0]
+    app = manager_app()
+    app.radio(key="page").set_value("График бригад").run(timeout=25)
+    next(s for s in app.selectbox if s.label == "Нужный специалист").set_value("plumber")
+    next(b for b in app.button if b.label == "Сохранить параметры работы").click().run(timeout=25)
+    assert not app.exception
+    assert ui_server.one("SELECT status FROM work_orders WHERE id=?", (work["id"],))["status"] == "approved"
+    assert any("Параметры сохранены" in s.value for s in app.success)
+    app.button(key="plan-work-" + work["id"]).click().run(timeout=25)
+    assert not app.exception
+    assert app.radio(key="page").value == "Проверка агента"
+    assert app.radio(key="evaluation_scenario").value == "schedule"
+    assert work["job_id"] in app.text_area(key="task-schedule").value
+    assert not ui_server.all("SELECT * FROM runs")
+    assert not ui_server.all("SELECT * FROM assignments")
+
+
+def test_ui_approved_schedule_can_be_executed_and_seen_by_resident(ui_server):
+    from hoa.workflow import Workflow
+
+    flow = Workflow(ui_server)
+    case = flow.create_case(
+        "H1", "resident", "ui-full-chain", "Не гаснет свет, прошу согласовать осмотр", "Z2"
+    )
+    draft = flow.prepare_case(case["id"], "H1", "manager")
+    flow.decide(
+        draft["id"], "H1", "manager", True, work_spec={"skill": "electrician", "duration": 1, "zone_id": "Z2"}
+    )
+    work = flow.work_orders("H1")[0]
+    plan = Domain(ui_server, "H1").schedule(job_ids=[work["job_id"]])
+    schedule = ui_server.draft(
+        "H1",
+        "manager",
+        "ui-full-schedule",
+        "schedule",
+        {"title": "Осмотр освещения", "body": "График", "validated_plan": plan},
+    )
+    app = manager_app()
+    app.radio(key="page").set_value("Согласование").run(timeout=25)
+    app.multiselect(key="items-" + schedule["id"]).set_value([work["job_id"]])
+    app.button(key="approve-yes-" + schedule["id"]).click().run(timeout=25)
+    assert not app.exception
+    assert any("Назначено работ: 1" in s.value for s in app.success)
+    app.button(key="decision-next").click().run(timeout=25)
+    assert app.radio(key="page").value == "График бригад" and not app.exception
+    app.button(key="start-" + work["id"]).click().run(timeout=25)
+    next(t for t in app.text_area if t.label == "Результат работ и основание завершения").set_value(
+        "Таймер проверен, освещение восстановлено"
+    )
+    next(b for b in app.button if b.label == "Подтвердить завершение").click().run(timeout=25)
+    assert not app.exception
+    assert flow.cases("H1", "resident")[0]["status"] == "completed"
+    assert flow.calendar("H1")["assignments"][0]["status"] == "completed"
+    app.radio(key="page").set_value("Планы").run(timeout=25)
+    assert not app.exception
+    assert any("Таймер проверен" in str(d.value) for d in app.dataframe)
+    resident = AppTest.from_file(str(ROOT / "src/hoa/ui.py")).run(timeout=25)
+    next(b for b in resident.button if b.label == "Войти как житель").click().run(timeout=25)
+    assert not resident.exception
+    assert any("Работы завершены" in h.value for h in resident.subheader)
+
+
+def test_ui_can_add_cleanup_crew_with_real_persisted_shift(ui_server):
+    from hoa.workflow import Workflow
+
+    app = manager_app()
+    app.radio(key="page").set_value("График бригад").run(timeout=25)
+    next(t for t in app.text_input if t.label == "Название бригады").set_value("Бригада уборки двора")
+    next(b for b in app.button if b.label == "Сохранить бригаду и смены").click().run(timeout=25)
+    assert not app.exception
+    crew = Workflow(ui_server).crews("H1")[-1]
+    assert crew["skill"] == "cleaner" and crew["available"] == [[0, 8]]
+    assert any("Бригада и смены сохранены" in s.value for s in app.success)
+    assert not ui_server.all("SELECT * FROM runs")
+
+
 def test_eight_workspaces_show_data_and_editable_agent_task(ui_server):
     app = manager_app()
     assert app.radio(key="page").value == "Проверка агента"

@@ -8,6 +8,7 @@ import altair as alt
 import pandas as pd
 import streamlit as st
 
+from hoa.lifecycle import PATHS
 from hoa.presentation import STATUS, readable
 from hoa.scenario_graphs import GRAPHS, execution_graph
 from hoa.scenarios import COMMON, QUICK_QUESTIONS, SCENARIOS, SHORT_ROUTES, assessment
@@ -18,11 +19,14 @@ def choose_question(scenario, text):
     st.session_state["task-" + scenario] = text
 
 
-def render(api, names, table, tool_result, watch, tool_names, ready):
+def render(api, names, table, tool_result, watch, tool_names, ready, navigate):
     st.title("Проверка агентских сценариев")
     st.caption(
         "Выберите задачу, изучите исходные данные и задайте свой вопрос. Агент сам выбирает инструменты внутри рабочей области."
     )
+    if pending := st.session_state.pop("pending_scenario", None):
+        st.session_state.evaluation_scenario = pending["scenario"]
+        st.session_state["task-" + pending["scenario"]] = pending["text"]
     scenario = st.radio(
         "Сценарий",
         list(SCENARIOS),
@@ -33,6 +37,9 @@ def render(api, names, table, tool_result, watch, tool_names, ready):
     spec = SCENARIOS[scenario]
     st.subheader(spec["goal"])
     st.caption(SHORT_ROUTES[scenario])
+    with st.expander("Путь до завершения сценария"):
+        st.write(PATHS[scenario][0])
+        st.caption(PATHS[scenario][1])
     with st.expander("Схема сценария: где агент выбирает следующий шаг"):
         st.mermaid_chart(GRAPHS[scenario], alt="Возможные ветки сценария «" + spec["title"] + "»")
         st.caption("Это возможные ветки. Выполненный путь появится отдельно после вашего запроса.")
@@ -302,5 +309,10 @@ def render(api, names, table, tool_result, watch, tool_names, ready):
     for i, event in enumerate(e for e in events if e["type"] == "tool_result"):
         with st.expander(f"Шаг {i + 1}. " + tool_names.get(event["data"]["tool"], event["data"]["tool"])):
             tool_result(event["data"])
-    if any(e["type"] == "draft" for e in events):
-        st.success("Агент сохранил черновик. Проверьте выбранные пункты в разделе «Согласование».")
+    outcome = api("GET", f"/runs/{chosen}/outcome") or {}
+    if outcome:
+        st.subheader("4. Текущий этап и следующий шаг")
+        st.write(outcome["label"])
+        st.info(outcome["message"])
+        if outcome.get("page") and st.button("Продолжить: " + outcome["page"], key="continue-" + chosen):
+            navigate(outcome["page"], focus_draft=outcome.get("draft_id"), focus_work=outcome.get("work_id"))

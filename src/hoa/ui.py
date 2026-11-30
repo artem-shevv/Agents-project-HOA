@@ -6,7 +6,8 @@ import json
 import os
 import time
 import uuid
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta, timezone
+from datetime import time as clock_time
 
 import altair as alt
 import httpx
@@ -69,6 +70,22 @@ def go(page, **state):
 
 def ask(text):
     go("Помощник", pending_prompt=text)
+
+
+def plan_work(work=None):
+    text = (
+        f'Подбери время для работы «{work["title"]}». В plan_maintenance передай job_ids=["{work["job_id"]}"]. '
+        if work
+        else "Подбери график всех готовых неназначенных работ, включая одобренные обращения жильцов. "
+    )
+    go(
+        "Проверка агента",
+        pending_scenario={
+            "scenario": "schedule",
+            "text": text
+            + "Учти смены, занятость и зависимости. Сохрани черновик для утверждения менеджером. Если невозможно — объясни причины.",
+        },
+    )
 
 
 def table(rows, columns=None):
@@ -179,6 +196,9 @@ def tool_result(event):
         st.caption(readable(result["forecast"], NAMES))
     elif tool == "find_incidents":
         table(result["incidents"], ["title", "zone_id", "status", "evidence"])
+        if result.get("cases"):
+            st.write("Обращения и текущий ход работ")
+            table(result["cases"], ["text", "zone_id", "status"])
     elif tool == "check_meeting_decisions":
         table(result["decisions"], ["title", "due", "due_state", "evidence_status", "completion_doc"])
     elif tool == "read_document":
@@ -311,9 +331,7 @@ def reminders(items):
                     if a.button("Указать специалиста и длительность", key="details-" + item["id"]):
                         go("График бригад")
                 elif a.button("Подобрать бригаду и время", key="plan-" + item["id"]):
-                    ask(
-                        "Составь график всех неназначенных работ, включая одобренные заявки жильцов. Сохрани черновик графика."
-                    )
+                    plan_work()
             else:
                 if a.button("Открыть на согласование", key="open-" + item["id"]):
                     if item["status"] == "needs_revision":
@@ -377,7 +395,7 @@ with st.sidebar:
     st.caption("🟢 Сервис готов" if health.get("ready") else "🟡 Подготавливается поиск документов")
 
 if page == "Проверка агента":
-    scenario_workspace(api, NAMES, table, tool_result, watch, TOOLS, health.get("ready", False))
+    scenario_workspace(api, NAMES, table, tool_result, watch, TOOLS, health.get("ready", False), go)
 
 elif page == "Инструменты агента":
     st.title("Function tools агента")
@@ -636,7 +654,53 @@ elif page in {"Обращения и работы", "Мои обращения"}
 
 elif page == "График бригад":
     st.title("Смены и работы бригад")
+    if message := st.session_state.pop("work_feedback", None):
+        st.success(message)
     data = api("GET", "/calendar") or {}
+    st.info(
+        "1. Укажите параметры работы → 2. Запросите график у агента → 3. Утвердите выбранные работы → 4. Отметьте начало и результат."
+    )
+    if st.button("Подобрать график всех готовых работ", type="primary"):
+        plan_work()
+    if st.button("Открыть графики на согласовании"):
+        go("Согласование")
+    with st.expander("Добавить бригаду и её смены"):
+        st.caption(
+            "Если нужной специализации нет, добавьте ресурс со сменами. Он станет доступен при согласовании заявки и расчёте графика."
+        )
+        origin = datetime.fromisoformat(
+            data.get("planning_origin", (date.today() + timedelta(days=1)).isoformat() + "T08:00:00+03:00")
+        )
+        with st.form("add-crew"):
+            name = st.text_input("Название бригады", placeholder="Например: Бригада уборки двора")
+            crew_skill = st.selectbox(
+                "Специализация новой бригады",
+                ["cleaner", "electrician", "plumber", "inspector"],
+                format_func=lambda x: STATUS[x],
+            )
+            days = st.multiselect(
+                "Дни работы бригады",
+                [origin.date() + timedelta(days=i) for i in range(7)],
+                default=[origin.date()],
+                format_func=lambda d: d.strftime("%d.%m.%Y"),
+            )
+            beginning = st.time_input("Начало смены, МСК", clock_time(8), step=3600)
+            shift_hours = st.number_input("Длительность смены, часов", 1, 12, 8)
+            if st.form_submit_button("Сохранить бригаду и смены"):
+                shifts = []
+                for day in days:
+                    begin = datetime.combine(day, beginning).replace(tzinfo=timezone(timedelta(hours=3)))
+                    shifts.append(
+                        {
+                            "starts_at": begin.isoformat(),
+                            "ends_at": (begin + timedelta(hours=shift_hours)).isoformat(),
+                        }
+                    )
+                if api("POST", "/crews", {"name": name, "skill": crew_skill, "shifts": shifts}):
+                    st.session_state.work_feedback = (
+                        "Бригада и смены сохранены. Теперь можно выбрать её специализацию для работы."
+                    )
+                    st.rerun()
     st.caption(
         "Серые полосы — смены, тёмные — занятость и перерывы, зелёные — утверждённые работы. Время московское."
     )
@@ -690,26 +754,32 @@ elif page == "График бригад":
             st.write("Занятость и перерывы")
             table(data["unavailable"], ["name", "starts_at", "ends_at"])
     with b:
-        table(data.get("assignments", []), ["title", "crew", "starts_at", "ends_at"])
+        table(
+            data.get("assignments", []),
+            ["title", "crew", "starts_at", "ends_at", "status", "completion_note"],
+        )
     with c:
         table(data.get("jobs", []), ["title", "skill", "duration"])
         if st.button("Подобрать график с ассистентом", type="primary"):
-            ask(
-                "Подбери график всех неназначенных работ, включая одобренные обращения жильцов. Сохрани черновик для утверждения."
-            )
-    st.subheader("Работы по обращениям")
-    for work in api("GET", "/work-orders") or []:
+            plan_work()
+    st.subheader("Работы и их исполнение")
+    works = api("GET", "/work-orders") or []
+    focus = st.session_state.get("focus_work")
+    for work in sorted(works, key=lambda w: w["id"] != focus):
         with st.container(border=True):
             st.markdown("**" + readable(work["title"], NAMES) + "**")
-            st.write(STATUS.get(work["status"], work["status"]))
+            st.write(
+                "Готова к подбору бригады и времени"
+                if work["status"] == "approved"
+                else STATUS.get(work["status"], work["status"])
+            )
             if work["status"] in {"needs_details", "approved"}:
                 with st.form("spec-" + work["id"]):
+                    skills = sorted({c["skill"] for c in data.get("crews", [])})
                     skill = st.selectbox(
                         "Нужный специалист",
-                        ["electrician", "plumber"],
-                        index=["electrician", "plumber"].index(work["skill"])
-                        if work["skill"] in {"electrician", "plumber"}
-                        else None,
+                        skills,
+                        index=skills.index(work["skill"]) if work["skill"] in skills else None,
                         placeholder="Выберите специалиста",
                         format_func=lambda s: STATUS[s],
                     )
@@ -722,7 +792,7 @@ elif page == "График бригад":
                         else 0,
                         format_func=lambda x: STATUS.get(x, NAMES.get(x, x)),
                     )
-                    if st.form_submit_button("Сохранить для планирования"):
+                    if st.form_submit_button("Сохранить параметры работы"):
                         if not skill:
                             st.warning("Выберите нужного специалиста")
                         elif api(
@@ -730,7 +800,13 @@ elif page == "График бригад":
                             f"/work-orders/{work['id']}/details",
                             {"skill": skill, "duration": duration, "zone_id": zone},
                         ):
+                            st.session_state.work_feedback = "Параметры сохранены. Работа готова к планированию. Следующий шаг — «Подобрать время для этой работы», затем согласование графика."
+                            st.session_state.focus_work = work["id"]
                             st.rerun()
+                if work["status"] == "approved":
+                    st.caption("Бригада ещё не назначена: требуется расчёт и утверждение графика.")
+                    if st.button("Подобрать время для этой работы", key="plan-work-" + work["id"]):
+                        plan_work(work)
             elif work["status"] == "scheduled":
                 st.write(
                     f"{NAMES.get(work['crew'], 'Бригада')} · {value(work['starts_at'])} — {value(work['ends_at'])}"
@@ -753,12 +829,18 @@ elif page == "Согласование":
     st.title("Документы на согласовании")
     if feedback := st.session_state.pop("decision_feedback", None):
         st.success(feedback)
+    if next_step := st.session_state.get("decision_next"):
+        if st.button("Следующий шаг: " + next_step["page"], key="decision-next"):
+            st.session_state.pop("decision_next", None)
+            go(next_step["page"], focus_work=next_step.get("work_id"))
     st.caption(
         "Проверьте основания и расчёт. После отклонения задача останется в напоминаниях со сроком доработки."
     )
     history = st.toggle("Показать ранее рассмотренные документы", value=False)
     drafts = api("GET", "/drafts") or []
     visible = [d for d in drafts if history or d["status"] in {"pending", "partial"}]
+    visible.sort(key=lambda d: d["id"] != st.session_state.get("focus_draft"))
+    available_skills = sorted({c["skill"] for c in (api("GET", "/calendar") or {}).get("crews", [])})
     if not visible:
         st.info("Нет документов, ожидающих решения. Незавершённые задачи остаются на обзоре.")
     for d in visible:
@@ -826,7 +908,7 @@ elif page == "Согласование":
                         st.write("Параметры для подбора бригады")
                         skill = st.selectbox(
                             "Специализация",
-                            ["electrician", "plumber"],
+                            available_skills,
                             index=None,
                             placeholder="Выберите специалиста",
                             format_func=lambda x: STATUS[x],
@@ -841,6 +923,9 @@ elif page == "Согласование":
                             format_func=lambda x: STATUS.get(x, NAMES.get(x, x)),
                         )
                         spec = {"skill": skill, "duration": hours, "zone_id": zone}
+                        st.caption(
+                            "Если подходящей бригады нет, можно утвердить заявку без специализации и добавить бригаду со сменами в разделе «График бригад»."
+                        )
                     reason = st.text_input("Комментарий к решению / что исправить")
                     due = st.date_input("Срок доработки при отклонении", date.today() + timedelta(days=7))
                     a, b = st.columns(2)
@@ -857,9 +942,6 @@ elif page == "Согласование":
                         if plan_rows and not selected_items:
                             st.warning("Выберите пункты, к которым относится решение")
                             result = None
-                        elif yes and d["kind"] == "ticket" and not spec["skill"]:
-                            st.warning("Укажите нужную специализацию бригады перед утверждением")
-                            result = None
                         else:
                             result = api(
                                 "POST",
@@ -874,16 +956,51 @@ elif page == "Согласование":
                             )
                         if result:
                             st.session_state.decision_feedback = (
-                                "Решение сохранено только для выбранного документа"
-                                + (f" и {len(selected_items)} выбранных пунктов." if selected_items else ".")
+                                (
+                                    "Заявка одобрена. Следующий шаг — параметры работы и подбор графика."
+                                    if d["kind"] == "ticket"
+                                    else f"Назначено работ: {result.get('assigned_count', 0)}. Бригады и время сохранены в календаре."
+                                    if d["kind"] == "schedule"
+                                    else "Выбранные статьи сохранены в утверждённом плане."
+                                    if d["kind"] == "budget"
+                                    else "Уведомление опубликовано в кабинетах жильцов."
+                                )
+                                if yes
+                                else "Выбранное возвращено на доработку. Причина и срок сохранены в напоминаниях."
                             )
+                            st.session_state.decision_next = {
+                                "page": "График бригад"
+                                if yes and d["kind"] in {"ticket", "schedule"}
+                                else "Планы"
+                                if yes
+                                else "Обзор",
+                                "work_id": result.get("work_id"),
+                            }
                             st.rerun()
             elif d["status"] == "rejected" and st.button("Вернуть на согласование", key="reopen-" + d["id"]):
                 if api("POST", f"/drafts/{d['id']}/reopen"):
                     st.rerun()
 
 elif page == "Планы":
-    st.title("Утверждённые планы")
+    st.title("Планы и исполнение")
+    pending = [
+        d
+        for d in api("GET", "/drafts") or []
+        if d["kind"] in {"schedule", "budget"} and d["status"] in {"pending", "partial", "rejected"}
+    ]
+    with st.expander("Черновики и планы на доработке", expanded=bool(pending)):
+        if not pending:
+            st.caption("Нет планов на согласовании или доработке.")
+        for d in pending:
+            st.write(readable(d["payload"]["title"], NAMES) + " · " + STATUS.get(d["status"], d["status"]))
+            if st.button("Открыть этот план", key="open-plan-" + d["id"]):
+                go("Согласование", focus_draft=d["id"])
+    st.subheader("Работы и следующий этап")
+    works = api("GET", "/work-orders") or []
+    table(works, ["title", "status", "crew", "starts_at", "ends_at", "completion_note"])
+    if st.button("Перейти к планированию и исполнению работ"):
+        go("График бригад")
+    st.subheader("Утверждённые планы и уведомления")
     publications = api("GET", "/publications") or []
     if not publications:
         st.info("Утверждённые бюджет, график и уведомления появятся здесь после согласования.")

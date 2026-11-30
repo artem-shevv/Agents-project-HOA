@@ -1,6 +1,7 @@
 """Keep concise scenario instructions and diagrams in sync with the UI."""
 
 from hoa.config import ROOT
+from hoa.lifecycle import PATHS
 from hoa.scenario_graphs import GRAPHS, tool_graph
 from hoa.scenarios import QUICK_QUESTIONS, SCENARIOS, SHORT_ROUTES
 from hoa.toolbox import TOOL_INFO, source_info
@@ -45,6 +46,26 @@ def main():
             + "; ".join(label for label, _ in QUICK_QUESTIONS[name])
             + " |"
         )
+    lines.extend(
+        [
+            "",
+            "## Пути до логического завершения",
+            "",
+            "| Сценарий | Путь | Критерий завершения |",
+            "|---|---|---|",
+        ]
+    )
+    for name, spec in SCENARIOS.items():
+        route, terminal = PATHS[name]
+        lines.append(f"| {spec['title']} | {route} | {terminal} |")
+    lines.extend(
+        [
+            "",
+            "**Работа по обращению:** «Согласование» → утвердить заявку → «Следующий шаг: График бригад» → сохранить параметры → «Подобрать время для этой работы» → проверить запрос и отправить агенту → «Продолжить: Согласование» → выбрать работу и утвердить → календарь → отметить начало → указать результат и подтвердить завершение. Автор видит назначение и уведомление о завершении.",
+            "",
+            "Если нужной специализации нет: «График бригад» → «Добавить бригаду и её смены». Для уборки используется специализация «Уборка территории». При отказе или невозможном графике работа остаётся в очереди.",
+        ]
+    )
     lines.extend(
         [
             "",

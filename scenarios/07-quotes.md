@@ -1,6 +1,6 @@
 # Сравнение смет: `compare_contractor_quotes`
 
-Сверяет полную цену, исключения и гарантию с ТЗ. [Код функции](https://github.com/artem-shevv/Agents-project-HOA/blob/main/src/hoa/agent.py#L147).
+Сверяет полную цену, исключения и гарантию с ТЗ. [Код функции](https://github.com/artem-shevv/Agents-project-HOA/blob/main/src/hoa/agent.py#L149).
 
 Вопрос → агент выбирает функцию → результат → ответ либо следующий инструмент.
 

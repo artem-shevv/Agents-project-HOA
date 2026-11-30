@@ -1,6 +1,6 @@
 # Подбор графика: `plan_maintenance`
 
-CP-SAT учитывает смены, занятость, поставки и зависимости. [Код функции](https://github.com/artem-shevv/Agents-project-HOA/blob/main/src/hoa/agent.py#L151).
+CP-SAT планирует все готовые или указанные работы; учитывает смены, занятость, поставки и зависимости. [Код функции](https://github.com/artem-shevv/Agents-project-HOA/blob/main/src/hoa/agent.py#L153).
 
 Вопрос → агент выбирает функцию → результат → ответ либо следующий инструмент.
 

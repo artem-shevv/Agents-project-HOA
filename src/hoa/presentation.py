@@ -51,6 +51,8 @@ STATUS = {
     "all": "Весь дом",
     "plumber": "Сантехник",
     "electrician": "Электрик",
+    "cleaner": "Уборка территории",
+    "inspector": "Осмотр общего имущества",
     "common_property": "Общее имущество",
     "apartments": "Квартиры",
     "electricity": "Электроэнергия",
@@ -189,7 +191,10 @@ def clean(text):
 
 
 def catalog(store, house):
+    from hoa.workflow import Workflow
+
     result = dict(DOC_NAMES)
+    result.update({c["id"]: c["name"] for c in Workflow(store).crews(house)})
     for row in store.all("SELECT id,payload FROM records WHERE house=?", (house,)):
         p = json.loads(row["payload"])
         result[row["id"]] = (

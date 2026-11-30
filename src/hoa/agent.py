@@ -56,14 +56,16 @@ def obvious_off_topic(text: str) -> bool:
 class Tools:
     def __init__(self, store: Store, search: Search, run: dict, user: dict):
         self.store, self.search, self.run, self.user = store, search, run, user
-        self.domain = Domain(store, user["house"])
+        self.domain = Domain(store, user["house"], user["id"] if run["mode"] == "notice" else None)
         self.seen_sources, self.last_results = set(), {}
         self.counts = Counter()
         self.cached_results = {}
         self.allowed_sources = (
             [r["source_id"] for r in self.domain.rows("incident")]
             if run["mode"] == "notice"
-            else SOURCES.get(run.get("scenario"))
+            else list(SOURCES[run["scenario"]])
+            if run.get("scenario") in SOURCES
+            else None
         )
         if self.allowed_sources is not None:
             area = "incidents" if run["mode"] == "notice" else run.get("scenario")
@@ -137,7 +139,7 @@ class Tools:
         return await self.call("analyze_consumption", self.domain.consumption, zone_id)
 
     async def find_incidents(self, zone_id: str = "all") -> dict:
-        """Найти осмотры, заявки и отключения по зоне Z1/Z2/Z3 или all; проверить гипотезу или сообщение жильца."""
+        """Найти осмотры, отключения и текущие обращения с ходом и результатом работ по зоне Z1/Z2/Z3 или all. В канале жильца доступны только его обращения. Отличай исторический акт от текущего состояния работы."""
         return await self.call("find_incidents", self.domain.incidents, zone_id)
 
     async def check_tariffs(self, at_date: str = "next_month") -> dict:
@@ -148,9 +150,9 @@ class Tools:
         """Сравнить предложения с ТЗ: полная цена, материалы, исключения, сроки и гарантия."""
         return await self.call("compare_contractor_quotes", self.domain.compare_quotes)
 
-    async def plan_maintenance(self, deadline_slot: int = 0) -> dict:
-        """Построить график CP-SAT по квалификации, сменам, занятости, поставкам и зависимостям. 0 — исходные сроки; другое число задаёт общий крайний часовой слот."""
-        return await self.call("plan_maintenance", self.domain.schedule, deadline_slot)
+    async def plan_maintenance(self, deadline_slot: int = 0, job_ids: list[str] | None = None) -> dict:
+        """Построить график CP-SAT по квалификации, сменам, занятости, поставкам и зависимостям. job_ids задаёт конкретные работы, зависимости добавятся автоматически; без списка — все готовые работы. 0 — исходные сроки; другое число задаёт общий крайний часовой слот."""
+        return await self.call("plan_maintenance", self.domain.schedule, deadline_slot, job_ids)
 
     async def calculate_budget(self, limit_rub: int) -> dict:
         """Подобрать статьи расходов при заданном лимите рублей, сохранив обязательные платежи и резерв. При недостатке сообщает дефицит."""

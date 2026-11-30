@@ -18,6 +18,7 @@ from hoa.config import Settings, env
 from hoa.documents import MAX_BYTES, Documents, document_path, uploaded_sources
 from hoa.domain import Domain
 from hoa.importer import import_dataset
+from hoa.lifecycle import run_outcome
 from hoa.presentation import catalog
 from hoa.scenarios import SCENARIOS
 from hoa.search import Search
@@ -65,7 +66,7 @@ class SearchQuery(BaseModel):
 
 
 class WorkDetails(BaseModel):
-    skill: Literal["electrician", "plumber"]
+    skill: Literal["electrician", "plumber", "cleaner", "inspector"]
     duration: int = Field(ge=1, le=8)
     zone_id: str = "all"
 
@@ -73,6 +74,12 @@ class WorkDetails(BaseModel):
 class WorkStatus(BaseModel):
     status: Literal["in_progress", "completed"]
     note: str = Field(default="", max_length=3000)
+
+
+class CrewInput(BaseModel):
+    name: str = Field(min_length=3, max_length=160)
+    skill: Literal["electrician", "plumber", "cleaner", "inspector"]
+    shifts: list[dict[str, str]] = Field(min_length=1, max_length=14)
 
 
 def create_app(
@@ -259,6 +266,10 @@ def create_app(
             {"type": r["type"], "data": json.loads(r["data"])}
             for r in store.all("SELECT type,data FROM events WHERE run=? ORDER BY id", (id,))
         ]
+
+    @app.get("/runs/{id}/outcome")
+    def outcome(id: str, user=Depends(current)):
+        return run_outcome(store, own_run(id, user))
 
     @app.get("/runs/{id}/events")
     async def events(
@@ -507,6 +518,13 @@ def create_app(
     @app.get("/work-orders")
     def work_orders(user=Depends(manager)):
         return flow.work_orders(user["house"])
+
+    @app.post("/crews", status_code=201)
+    def add_crew(body: CrewInput, user=Depends(manager)):
+        try:
+            return flow.add_crew(user["house"], user["id"], body.name, body.skill, body.shifts)
+        except (ValueError, KeyError) as exc:
+            raise HTTPException(409, str(exc)) from None
 
     @app.post("/work-orders/{id}/details")
     def work_details(id: str, body: WorkDetails, user=Depends(manager)):

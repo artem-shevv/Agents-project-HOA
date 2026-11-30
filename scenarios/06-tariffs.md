@@ -1,6 +1,6 @@
 # Проверка тарифов: `check_tariffs`
 
-Проверяет реестр, статус, дату и область действия акта. [Код функции](https://github.com/artem-shevv/Agents-project-HOA/blob/main/src/hoa/agent.py#L143).
+Проверяет реестр, статус, дату и область действия акта. [Код функции](https://github.com/artem-shevv/Agents-project-HOA/blob/main/src/hoa/agent.py#L145).
 
 Вопрос → агент выбирает функцию → результат → ответ либо следующий инструмент.
 

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 import time
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, timedelta, timezone
 
 from hoa.store import dump, uid
 
@@ -37,11 +37,91 @@ class Workflow:
               body TEXT NOT NULL, event_key TEXT UNIQUE NOT NULL, created REAL NOT NULL);
             CREATE TABLE IF NOT EXISTS case_runs (
               case_id TEXT NOT NULL, run TEXT UNIQUE NOT NULL, PRIMARY KEY(case_id,run));
+            CREATE TABLE IF NOT EXISTS crew_resources (
+              id TEXT PRIMARY KEY, house TEXT NOT NULL, payload TEXT NOT NULL);
             INSERT OR IGNORE INTO case_runs SELECT id,run FROM cases;
             """)
 
     def clock(self):
         return date.fromisoformat(self.store.meta("as_of") or date.today().isoformat())
+
+    def crews(self, house):
+        return self.store.records(house, "crew") + [
+            json.loads(r["payload"])
+            for r in self.store.all("SELECT payload FROM crew_resources WHERE house=? ORDER BY id", (house,))
+        ]
+
+    def add_crew(self, house, actor, name, skill, shifts):
+        if not 3 <= len(name.strip()) <= 160 or skill not in {
+            "electrician",
+            "plumber",
+            "cleaner",
+            "inspector",
+        }:
+            raise ValueError("Укажите название и поддерживаемую специализацию бригады")
+        origin = datetime.combine(self.clock() + timedelta(days=1), datetime.min.time()).replace(
+            hour=8, tzinfo=timezone(timedelta(hours=3))
+        )
+        windows = []
+        if not 1 <= len(shifts) <= 14:
+            raise ValueError("Укажите от 1 до 14 смен")
+        for shift in shifts:
+            start, end = (datetime.fromisoformat(shift[k]) for k in ["starts_at", "ends_at"])
+            if start.tzinfo is None or end.tzinfo is None:
+                raise ValueError("Время смены должно содержать часовой пояс")
+            lo, hi = (start - origin).total_seconds() / 3600, (end - origin).total_seconds() / 3600
+            if not lo.is_integer() or not hi.is_integer() or not 0 <= lo < hi <= 168:
+                raise ValueError("Смены задаются целыми часами в пределах недели от начала планирования")
+            windows.append([int(lo), int(hi)])
+        windows.sort()
+        if any(a[1] > b[0] for a, b in zip(windows, windows[1:])):
+            raise ValueError("Смены бригады пересекаются")
+        crew = {
+            "id": "crew-" + uid(),
+            "house_id": house,
+            "kind": "crew",
+            "name": name.strip(),
+            "skill": skill,
+            "available": windows,
+            "busy": [],
+            "origin": "management_entry",
+        }
+        with self.store.connection() as db:
+            db.execute("INSERT INTO crew_resources VALUES(?,?,?)", (crew["id"], house, dump(crew)))
+            db.execute(
+                "INSERT INTO audit(actor,action,entity,created) VALUES(?,?,?,?)",
+                (actor, "crew_created", crew["id"], time.time()),
+            )
+        return crew
+
+    def _ensure_scheduled_work(self, db, house, assignment):
+        work = db.execute(
+            "SELECT * FROM work_orders WHERE house=? AND job_id=?", (house, assignment["job_id"])
+        ).fetchone()
+        if work:
+            return dict(work)
+        job = self.store.record(house, assignment["job_id"])
+        if not job or job["kind"] != "job":
+            return None
+        # Planned jobs have their own origin reference, without fabricating a resident ticket.
+        id = uid()
+        db.execute(
+            "INSERT INTO work_orders VALUES(?,?,?,?,?,?,?,?,?,?,?)",
+            (
+                id,
+                house,
+                None,
+                "source-job:" + house + ":" + job["id"],
+                job["id"],
+                job["title"],
+                job.get("zone_id", "all"),
+                job["skill"],
+                job["duration"],
+                "scheduled",
+                "",
+            ),
+        )
+        return dict(db.execute("SELECT * FROM work_orders WHERE id=?", (id,)).fetchone())
 
     def create_case(self, house, resident, run, text, zone_id="all"):
         with self.store.connection() as db:
@@ -201,6 +281,8 @@ class Workflow:
                             ),
                         )
                 db.execute("INSERT INTO metadata VALUES('workflow_migration_v2','true')")
+            for assignment in db.execute("SELECT * FROM assignments").fetchall():
+                self._ensure_scheduled_work(db, assignment["house"], dict(assignment))
 
     @staticmethod
     def notify(db, house, recipient, title, body, key):
@@ -296,7 +378,7 @@ class Workflow:
             run = self.store.one("SELECT status,answer,error FROM runs WHERE id=?", (row["run"],))
             row["agent"] = run
             if row["work"] and row["work"]["crew"]:
-                crew = self.store.record(house, row["work"]["crew"])
+                crew = next((c for c in self.crews(house) if c["id"] == row["work"]["crew"]), None)
                 row["work"]["crew_name"] = crew["name"] if crew else "Назначенная бригада"
             if row["status"] == "checking" and run and run["status"] in {"failed", "refused", "done"}:
                 row["status"] = "needs_review" if run["status"] != "refused" else "out_of_scope"
@@ -304,7 +386,7 @@ class Workflow:
 
     def calendar(self, house):
         origin = datetime.fromisoformat(self.clock().isoformat() + "T08:00:00+03:00") + timedelta(days=1)
-        crews = self.store.records(house, "crew")
+        crews = self.crews(house)
         shifts, unavailable = [], []
         for c in crews:
             for lo, hi in c["available"]:
@@ -329,11 +411,14 @@ class Workflow:
                     }
                 )
         return {
+            "planning_origin": origin.isoformat(),
             "crews": crews,
             "shifts": shifts,
             "unavailable": unavailable,
             "assignments": self.store.all(
-                "SELECT * FROM assignments WHERE house=? ORDER BY starts_at", (house,)
+                """SELECT a.*,w.status,w.completion_note FROM assignments a LEFT JOIN work_orders w
+                ON w.house=a.house AND w.job_id=a.job_id WHERE a.house=? ORDER BY a.starts_at""",
+                (house,),
             ),
             "jobs": self.jobs(house),
         }
@@ -360,7 +445,7 @@ class Workflow:
         if plan.get("status") not in {"OPTIMAL", "FEASIBLE"} or not plan.get("schedule"):
             raise ValueError("Нет допустимого графика для утверждения")
         jobs = {j["id"]: j for j in self.jobs(house)}
-        crews = {c["id"]: c for c in self.store.records(house, "crew")}
+        crews = {c["id"]: c for c in self.crews(house)}
         known = {
             r["job_id"]: dict(r) for r in db.execute("SELECT * FROM assignments WHERE house=?", (house,))
         }
@@ -464,7 +549,7 @@ class Workflow:
                 if row["kind"] == "ticket":
                     spec = work_spec or {}
                     skill = spec.get("skill")
-                    if skill and skill not in {c["skill"] for c in self.store.records(house, "crew")}:
+                    if skill and skill not in {c["skill"] for c in self.crews(house)}:
                         raise ValueError("Нет бригад с такой квалификацией")
                     duration = spec.get("duration", 1)
                     if not isinstance(duration, int) or not 1 <= duration <= 8:
@@ -517,9 +602,7 @@ class Workflow:
                             "INSERT INTO assignments VALUES(?,?,?,?,?,?,?,?,?,?)",
                             (uid(), house, job, a["title"], a["crew"], a["start"], a["end"], begin, end, id),
                         )
-                        w = db.execute(
-                            "SELECT * FROM work_orders WHERE house=? AND job_id=?", (house, job)
-                        ).fetchone()
+                        w = self._ensure_scheduled_work(db, house, {"job_id": job})
                         if w:
                             db.execute("UPDATE work_orders SET status='scheduled' WHERE id=?", (w["id"],))
                             db.execute("UPDATE cases SET status='scheduled' WHERE id=?", (w["case_id"],))
@@ -529,11 +612,7 @@ class Workflow:
                             )
                             c = db.execute("SELECT * FROM cases WHERE id=?", (w["case_id"],)).fetchone()
                             if c:
-                                crew = next(
-                                    x["name"]
-                                    for x in self.store.records(house, "crew")
-                                    if x["id"] == a["crew"]
-                                )
+                                crew = next(x["name"] for x in self.crews(house) if x["id"] == a["crew"])
                                 self.notify(
                                     db,
                                     house,
@@ -569,7 +648,14 @@ class Workflow:
                 "INSERT INTO audit(actor,action,entity,created) VALUES(?,?,?,?)",
                 (actor, status, id, time.time()),
             )
-            return {"id": id, "status": status}
+            outcome = {"id": id, "status": status}
+            if row["kind"] == "ticket" and approve:
+                outcome["work_id"] = db.execute(
+                    "SELECT w.id FROM work_orders w JOIN tickets t ON t.id=w.ticket WHERE t.draft=?", (id,)
+                ).fetchone()["id"]
+            if row["kind"] == "schedule" and approve:
+                outcome["assigned_count"] = len(selected or {})
+            return outcome
 
     def advance(self, id, house, actor, status, note=""):
         with self.store.connection() as db:
@@ -583,6 +669,14 @@ class Workflow:
                 raise ValueError("Сначала согласуйте и назначьте работу; завершить можно начатую работу")
             if status == "completed" and len(note.strip()) < 5:
                 raise ValueError("Укажите результат и основание завершения работ")
+            if status == "in_progress":
+                job = self.store.record(house, row["job_id"])
+                for dep in (job or {}).get("depends_on", []):
+                    previous = db.execute(
+                        "SELECT status FROM work_orders WHERE house=? AND job_id=?", (house, dep)
+                    ).fetchone()
+                    if not previous or previous["status"] != "completed":
+                        raise ValueError("Сначала завершите предшествующую работу: " + dep)
             db.execute("UPDATE work_orders SET status=?,completion_note=? WHERE id=?", (status, note, id))
             db.execute("UPDATE cases SET status=? WHERE id=? AND house=?", (status, row["case_id"], house))
             c = db.execute("SELECT * FROM cases WHERE id=?", (row["case_id"],)).fetchone()
@@ -608,7 +702,7 @@ class Workflow:
                 raise KeyError(id)
             if row["status"] not in {"needs_details", "approved"}:
                 raise ValueError("Назначенную работу нельзя менять без пересогласования графика")
-            if spec["skill"] not in {c["skill"] for c in self.store.records(house, "crew")}:
+            if spec["skill"] not in {c["skill"] for c in self.crews(house)}:
                 raise ValueError("Нет бригады нужной квалификации")
             if spec["zone_id"] not in {"all"} | {z["id"] for z in self.store.records(house, "zone")}:
                 raise ValueError("Подъезд не найден")
@@ -618,7 +712,12 @@ class Workflow:
                 "UPDATE work_orders SET skill=?,duration=?,zone_id=?,status='approved' WHERE id=?",
                 (spec["skill"], spec["duration"], spec["zone_id"], id),
             )
-            return {"id": id, "status": "approved"}
+            return {
+                "id": id,
+                "job_id": row["job_id"],
+                "status": "approved",
+                "next_step": "Подберите время с агентом, затем утвердите черновик графика. Параметры работы не являются назначением.",
+            }
 
     def prepare_case(self, id, house, actor):
         case = self.store.one("SELECT * FROM cases WHERE id=? AND house=?", (id, house))

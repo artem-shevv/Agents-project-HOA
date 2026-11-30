@@ -58,6 +58,35 @@ def auth(client, username="manager"):
     return {"Authorization": "Bearer " + result.json()["token"]}
 
 
+def test_crew_resources_and_run_outcomes_are_role_and_house_scoped(client):
+    from datetime import datetime, timedelta
+
+    http, store = client
+    manager, resident, other_house = auth(http), auth(http, "resident"), auth(http, "manager2")
+    start = datetime.fromisoformat(http.get("/calendar", headers=manager).json()["planning_origin"])
+    body = {
+        "name": "Бригада уборки двора",
+        "skill": "cleaner",
+        "shifts": [{"starts_at": start.isoformat(), "ends_at": (start + timedelta(hours=8)).isoformat()}],
+    }
+    assert http.post("/crews", headers=resident, json=body).status_code == 403
+    created = http.post("/crews", headers=manager, json=body)
+    assert created.status_code == 201
+    crew = created.json()
+    assert any(c["id"] == crew["id"] for c in http.get("/calendar", headers=manager).json()["crews"])
+    assert not any(c["id"] == crew["id"] for c in http.get("/calendar", headers=other_house).json()["crews"])
+    body["shifts"].append(body["shifts"][0])
+    assert http.post("/crews", headers=manager, json=body).status_code == 409
+    session = http.post("/sessions", headers=manager, json={"title": "Проверка этапа"}).json()
+    run = http.post(
+        "/runs", headers=manager, json={"session_id": session["id"], "text": "Проверь план", "nonce": uid()}
+    ).json()
+    assert http.get(f"/runs/{run['id']}/outcome", headers=other_house).status_code == 404
+    assert http.get(f"/runs/{run['id']}/outcome", headers=resident).status_code == 404
+    assert http.get(f"/runs/{run['id']}/outcome", headers=manager).json()["status"] == "running"
+    assert len(store.all("SELECT * FROM crew_resources")) == 1
+
+
 def test_login_and_role_boundary(client):
     http, _ = client
     assert http.get("/overview").status_code == 401

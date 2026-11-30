@@ -13,10 +13,14 @@ from hoa.store import Store
 
 
 class Domain:
-    def __init__(self, store: Store, house: str):
-        self.store, self.house = store, house
+    def __init__(self, store: Store, house: str, resident: str | None = None):
+        self.store, self.house, self.resident = store, house, resident
 
     def rows(self, kind: str) -> list[dict]:
+        if kind == "crew":
+            from hoa.workflow import Workflow
+
+            return Workflow(self.store).crews(self.house)
         return self.store.records(self.house, kind)
 
     def overview(self) -> dict:
@@ -72,8 +76,15 @@ class Domain:
         }
 
     def incidents(self, zone_id="all") -> dict:
+        from hoa.workflow import Workflow
+
         return {
             "incidents": [r for r in self.rows("incident") if zone_id in {"all", r["zone_id"]}],
+            "cases": [
+                {k: c[k] for k in ["id", "text", "zone_id", "status", "work"]}
+                for c in Workflow(self.store).cases(self.house, self.resident)
+                if zone_id in {"all", c["zone_id"]}
+            ],
             "note": "Совпадение зоны не доказывает, что сообщение относится к известному событию.",
         }
 
@@ -195,13 +206,26 @@ class Domain:
             "note": "Неизвестная цена не считается нулём; выбор подрядчика требует подтверждения.",
         }
 
-    def schedule(self, deadline_slot: int = 0) -> dict:
+    def schedule(self, deadline_slot: int = 0, job_ids: list[str] | None = None) -> dict:
         if not 0 <= deadline_slot <= 168:
             raise ValueError("Срок — от 0 до 168 часовых слотов")
         from hoa.workflow import Workflow
 
         jobs, crews = Workflow(self.store).jobs(self.house), self.rows("crew")
         booked = self.store.all("SELECT * FROM assignments WHERE house=?", (self.house,))
+        if job_ids:
+            by_id = {j["id"]: j for j in jobs}
+            selected, pending = set(), list(dict.fromkeys(job_ids))
+            assigned = {r["job_id"] for r in booked}
+            while pending:
+                id = pending.pop()
+                if id in selected or id in assigned:
+                    continue
+                if id not in by_id:
+                    raise ValueError("Работа не найдена или не готова к планированию: " + id)
+                selected.add(id)
+                pending.extend(by_id[id]["depends_on"])
+            jobs = [j for j in jobs if j["id"] in selected]
         already_assigned = [
             {
                 "title": r["title"],

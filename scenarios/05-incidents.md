@@ -1,6 +1,6 @@
 # Осмотры и отключения: `find_incidents`
 
-Возвращает известные события нужного подъезда. [Код функции](https://github.com/artem-shevv/Agents-project-HOA/blob/main/src/hoa/agent.py#L139).
+Возвращает известные события нужного подъезда. [Код функции](https://github.com/artem-shevv/Agents-project-HOA/blob/main/src/hoa/agent.py#L141).
 
 Вопрос → агент выбирает функцию → результат → ответ либо следующий инструмент.
 

@@ -1,6 +1,6 @@
 # Чтение документа: `read_document`
 
-Читает полный документ из SQLite с проверкой доступа. [Код функции](https://github.com/artem-shevv/Agents-project-HOA/blob/main/src/hoa/agent.py#L120).
+Читает полный документ из SQLite с проверкой доступа. [Код функции](https://github.com/artem-shevv/Agents-project-HOA/blob/main/src/hoa/agent.py#L122).
 
 Вопрос → агент выбирает функцию → результат → ответ либо следующий инструмент.
 
