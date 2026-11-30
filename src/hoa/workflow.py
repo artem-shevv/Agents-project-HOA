@@ -35,6 +35,9 @@ class Workflow:
             CREATE TABLE IF NOT EXISTS notifications (
               id TEXT PRIMARY KEY, house TEXT NOT NULL, recipient TEXT NOT NULL, title TEXT NOT NULL,
               body TEXT NOT NULL, event_key TEXT UNIQUE NOT NULL, created REAL NOT NULL);
+            CREATE TABLE IF NOT EXISTS case_runs (
+              case_id TEXT NOT NULL, run TEXT UNIQUE NOT NULL, PRIMARY KEY(case_id,run));
+            INSERT OR IGNORE INTO case_runs SELECT id,run FROM cases;
             """)
 
     def clock(self):
@@ -46,7 +49,9 @@ class Workflow:
                 "INSERT OR IGNORE INTO cases VALUES(?,?,?,?,?,?,'checking',?)",
                 (uid(), house, resident, run, text, zone_id, time.time()),
             )
-            return dict(db.execute("SELECT * FROM cases WHERE run=?", (run,)).fetchone())
+            case = dict(db.execute("SELECT * FROM cases WHERE run=?", (run,)).fetchone())
+            db.execute("INSERT OR IGNORE INTO case_runs VALUES(?,?)", (case["id"], run))
+            return case
 
     def attach_draft(self, db, draft):
         payload = json.loads(draft["payload"]) if isinstance(draft["payload"], str) else draft["payload"]
@@ -105,7 +110,7 @@ class Workflow:
             import re
 
             for run in db.execute(
-                "SELECT r.*,u.house FROM runs r JOIN users u ON u.id=r.owner WHERE r.mode='notice'"
+                "SELECT r.*,u.house FROM runs r JOIN users u ON u.id=r.owner WHERE r.mode='notice' AND NOT EXISTS(SELECT 1 FROM case_runs cr WHERE cr.run=r.id)"
             ).fetchall():
                 match = re.search(r"подъезд\w*\s*(\d)", run["prompt"], re.I)
                 zone = "Z" + match.group(1) if match else "all"
@@ -113,6 +118,9 @@ class Workflow:
                     "INSERT OR IGNORE INTO cases VALUES(?,?,?,?,?,?,'checking',?)",
                     (uid(), run["house"], run["owner"], run["id"], run["prompt"], zone, run["created"]),
                 )
+                linked = db.execute("SELECT id FROM cases WHERE run=?", (run["id"],)).fetchone()
+                if linked:
+                    db.execute("INSERT OR IGNORE INTO case_runs VALUES(?,?)", (linked["id"], run["id"]))
             for item in db.execute("SELECT * FROM drafts ORDER BY created,id").fetchall():
                 self.attach_draft(db, dict(item))
             for ticket in db.execute("SELECT * FROM tickets").fetchall():
@@ -620,11 +628,6 @@ class Workflow:
             raise ValueError("По обращению уже создана работа")
         if case["status"] == "out_of_scope":
             raise ValueError("Обращение вне тематики дома")
-        sources = [
-            r["source_id"]
-            for r in self.store.records(house, "incident")
-            if case["zone_id"] in {"all", r["zone_id"]}
-        ]
         draft = self.store.draft(
             house,
             actor,
@@ -632,12 +635,38 @@ class Workflow:
             "ticket",
             {
                 "title": "Проверить обращение: " + case["text"][:100],
-                "body": case["text"],
+                "body": "По сообщению жильца; факт требует проверки.\n\n" + case["text"],
                 "case_id": id,
                 "zone_id": case["zone_id"],
-                "sources": sources,
+                "sources": [],
+                "evidence_status": "unverified_report",
+                "request_evidence": {"run": case["run"], "owner": case["resident"], "text": case["text"]},
             },
         )
         if draft["status"] == "rejected":
             return self.reopen(draft["id"], house)
         return {"id": draft["id"], "status": draft["status"]}
+
+    def retry_case(self, id, house):
+        case = self.store.one("SELECT * FROM cases WHERE id=? AND house=?", (id, house))
+        if not case:
+            raise ValueError("Обращение не найдено")
+        run = self.store.one("SELECT * FROM runs WHERE id=?", (case["run"],))
+        if run["status"] in {"queued", "running"}:
+            return {"id": run["id"], "status": run["status"]}
+        if self.store.one("SELECT id FROM work_orders WHERE case_id=?", (id,)) or self.store.one(
+            "SELECT id FROM drafts WHERE run=? AND status IN ('pending','partial','approved')", (run["id"],)
+        ):
+            raise ValueError("По обращению уже есть заявка; сначала рассмотрите её")
+        if run["status"] == "refused":
+            raise ValueError("Измените текст вопроса вне тематики и отправьте новое обращение")
+        new_run = self.store.enqueue(
+            case["resident"], run["session"], case["text"], "retry:" + run["id"], "notice"
+        )
+        with self.store.connection() as db:
+            db.execute("INSERT OR IGNORE INTO case_runs VALUES(?,?)", (id, new_run))
+            db.execute(
+                "UPDATE cases SET run=?,status='checking' WHERE id=? AND house=? AND run=?",
+                (new_run, id, house, run["id"]),
+            )
+        return {"id": new_run, "status": "queued"}

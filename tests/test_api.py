@@ -16,6 +16,10 @@ class OfflineSearch:
     def prepare(self):
         pass
 
+    def index_document(self, doc):
+        if getattr(self, "fail_index", False):
+            raise ConnectionError("offline index")
+
 
 async def queue_probe(store, search, sessions, run):
     store.event(run["id"], "status", {"message": "test"})
@@ -63,6 +67,57 @@ def test_login_and_role_boundary(client):
     assert http.get("/documents", headers=resident).status_code == 403
     assert http.get("/records/quote", headers=resident).status_code == 403
     assert http.post("/sessions", headers=resident, json={}).status_code == 403
+
+
+def test_upload_index_retry_permissions_and_original_download(client):
+    http, store = client
+    manager = auth(http)
+    resident = auth(http, "resident")
+    fields = {
+        "title": "Акт осмотра контейнерной площадки",
+        "scenario": "incidents",
+        "resident_visible": "true",
+    }
+    blob = "После ветра упали мусорные баки. Требуется уборка.".encode()
+    assert (
+        http.post(
+            "/documents/upload", headers=resident, data=fields, files={"file": ("act.txt", blob)}
+        ).status_code
+        == 403
+    )
+    http.app.state.search.fail_index = True
+    response = http.post("/documents/upload", headers=manager, data=fields, files={"file": ("act.txt", blob)})
+    assert response.status_code == 201 and response.json()["indexed"] is False
+    doc = response.json()["document"]
+    assert doc["index_status"] == "failed"
+    http.app.state.search.fail_index = False
+    assert http.post(f"/documents/{doc['id']}/index", headers=manager).json()["indexed"] is True
+    assert http.get(f"/documents/{doc['id']}/download", headers=manager).content == blob
+    assert http.get(f"/documents/{doc['id']}/download", headers=auth(http, "manager2")).status_code == 404
+    assert doc["id"] in http.get("/catalog", headers=resident).json()
+    assert http.post(f"/documents/{doc['id']}/index", headers=resident).status_code == 403
+
+
+def test_retry_case_is_explicit_idempotent_and_survives_reconciliation(client):
+    from hoa.workflow import Workflow
+
+    http, store = client
+    resident = auth(http, "resident")
+    run = http.post(
+        "/notices",
+        headers=resident,
+        json={"text": "Упали от ветра мусорные баки, согласуйте уборку", "nonce": uid()},
+    ).json()["id"]
+    store.finish(run, "", "failed", "old missing evidence")
+    case = http.get("/cases", headers=resident).json()[0]
+    assert http.post(f"/cases/{case['id']}/retry", headers=auth(http, "resident2")).status_code == 404
+    retried = http.post(f"/cases/{case['id']}/retry", headers=resident).json()["id"]
+    assert retried != run
+    assert http.post(f"/cases/{case['id']}/retry", headers=resident).json()["id"] == retried
+    Workflow(store).reconcile()
+    assert len(http.get("/cases", headers=resident).json()) == 1
+    assert http.get(f"/cases/{case['id']}/trace", headers=auth(http)).status_code == 200
+    assert http.get(f"/cases/{case['id']}/trace", headers=auth(http, "resident2")).status_code == 404
 
 
 def test_tenant_document_and_data_boundary(client):

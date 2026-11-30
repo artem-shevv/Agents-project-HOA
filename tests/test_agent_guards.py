@@ -82,3 +82,24 @@ def test_adk_schema_conversion():
     assert schema_json(
         {"type": "OBJECT", "properties": {"amount": {"type": "INTEGER"}}, "required": ["amount"]}
     ) == {"type": "object", "properties": {"amount": {"type": "integer"}}, "required": ["amount"]}
+
+
+async def test_resident_report_can_ground_an_unverified_ticket_without_a_document(store):
+    import json
+
+    run = traced_run(store, "notice")
+    run["prompt"] = "упали от ветра мусорные баки, согласуйте уборку"
+    tools = Tools(store, None, run, {"id": "manager", "house": "H1"})
+    result = await tools.prepare_action(
+        "ticket",
+        "Осмотр и уборка площадки",
+        "Проверить сообщение и согласовать уборку",
+        [],
+        based_on_request=True,
+    )
+    assert result["status"] == "pending"
+    payload = json.loads(store.one("SELECT payload FROM drafts WHERE id=?", (result["id"],))["payload"])
+    assert payload["evidence_status"] == "unverified_report" and payload["sources"] == []
+    assert payload["request_evidence"]["text"] == run["prompt"]
+    assert not store.all("SELECT * FROM tickets")
+    assert "error" in await tools.prepare_action("budget", "Бюджет", "Применить", [], based_on_request=True)

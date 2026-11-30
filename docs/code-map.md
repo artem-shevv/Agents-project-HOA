@@ -12,6 +12,9 @@
 | Все function tools, их назначения и ссылки на код | [TOOLS.md](../scenarios/TOOLS.md) |
 | Схемы возможных веток и фактических вызовов | [scenario_graphs.py](../src/hoa/scenario_graphs.py) |
 | Просмотр исходного кода функций в интерфейсе | [toolbox.py](../src/hoa/toolbox.py) |
+| Загрузка, извлечение текста, видимость и оригиналы документов | [documents.py](../src/hoa/documents.py) |
+| Добавление документа и сравнение поиска до/после | [document_ui.py](../src/hoa/document_ui.py) |
+| Изолированная проверка загрузки и обращений с настоящей моделью | [check_document_flow_live.py](../scripts/check_document_flow_live.py) |
 | Новая пустая проверка без удаления истории | [fresh-demo.cmd](../fresh-demo.cmd), [demo.py](../src/hoa/demo.py) |
 | Реальная проверка восьми областей через Polza | [check_scenarios.py](../scripts/check_scenarios.py) |
 | HTTP API, роли, доступ, SSE и очередь | [api.py](../src/hoa/api.py) |

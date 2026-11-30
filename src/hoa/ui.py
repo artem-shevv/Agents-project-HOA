@@ -13,7 +13,9 @@ import httpx
 import pandas as pd
 import streamlit as st
 
+from hoa.document_ui import render as document_workspace
 from hoa.presentation import DOC_NAMES, FIELDS, KINDS, STATUS, document_text, readable, value
+from hoa.scenario_graphs import execution_graph
 from hoa.scenario_ui import render as scenario_workspace
 from hoa.toolbox import render_tools
 
@@ -32,12 +34,17 @@ h1,h2,h3 {letter-spacing:-.03em;color:#122b40}
 )
 
 
-def api(method, path, body=None, *, raw=False):
+def api(method, path, body=None, *, raw=False, data=None, files=None):
     token = st.session_state.get("token")
     try:
         with httpx.Client(timeout=35) as client:
             response = client.request(
-                method, API + path, json=body, headers={"Authorization": "Bearer " + token} if token else {}
+                method,
+                API + path,
+                json=body,
+                data=data,
+                files=files,
+                headers={"Authorization": "Bearer " + token} if token else {},
             )
         if response.status_code == 401 and path not in {"/auth/login", "/auth/demo"}:
             st.session_state.pop("token", None)
@@ -77,9 +84,9 @@ def table(rows, columns=None):
     st.dataframe(frame, hide_index=True, width="stretch")
 
 
-def sources(ids):
+def sources(ids, label="Основания"):
     if ids:
-        st.caption("Основания: " + ", ".join(NAMES.get(s, DOC_NAMES.get(s, "Документ дома")) for s in ids))
+        st.caption(label + ": " + ", ".join(NAMES.get(s, DOC_NAMES.get(s, "Документ дома")) for s in ids))
 
 
 def download(id, token):
@@ -177,14 +184,19 @@ def tool_result(event):
     elif tool == "read_document":
         st.text(document_text(result, NAMES))
     elif tool == "search_documents":
+        if not result.get("results"):
+            st.info(result.get("message", "Подходящие документы по запросу не найдены"))
         for hit in result.get("results", []):
             st.write(NAMES.get(hit["source_id"], hit["title"]))
             st.text(readable(hit["text"], NAMES))
     elif tool == "get_house_context":
         st.write("Данные и документы дома загружены. Дата расчёта: " + result["as_of"])
     elif tool == "prepare_action":
-        st.write(result.get("message", "Черновик сохранён"))
-    sources(event.get("sources", []))
+        if result.get("evidence_status") == "unverified_report":
+            st.warning(result.get("message", "Черновик по сообщению; факт требует проверки"))
+        else:
+            st.write(result.get("message", "Черновик сохранён"))
+    sources(event.get("sources", []), "Просмотренные источники")
 
 
 def watch(id):
@@ -326,6 +338,8 @@ if st.session_state.get("workspace_id") != workspace_id:
             "review_sessions",
             "session_id",
             "semantic_hits",
+            "document_probe",
+            "document_upload_result",
             "pending_prompt",
         }:
             st.session_state.pop(key, None)
@@ -344,6 +358,7 @@ with st.sidebar:
             "Обращения и работы",
             "График бригад",
             "Документы",
+            "Добавить документы",
             "Согласование",
             "Планы",
         ]
@@ -367,6 +382,9 @@ if page == "Проверка агента":
 elif page == "Инструменты агента":
     st.title("Function tools агента")
     render_tools()
+
+elif page == "Добавить документы":
+    document_workspace(api, NAMES, tool_result)
 
 elif page == "Обзор":
     data = api("GET", "/overview")
@@ -472,6 +490,8 @@ elif page == "Помощник":
 
 elif page == "Документы":
     st.title("Документы дома")
+    if st.button("Добавить документ в поиск"):
+        go("Добавить документы")
     st.subheader("Найти по смыслу")
     with st.form("semantic"):
         phrase = st.text_input(
@@ -554,6 +574,29 @@ elif page in {"Обращения и работы", "Мои обращения"}
             }
             st.progress(stages.get(case["status"], 0) / 6)
             agent = case.get("agent") or {}
+            if (agent.get("status") == "failed" or case["status"] == "needs_review") and not case.get("work"):
+                if st.button("Повторить проверку обращения", key="retry-case-" + case["id"]):
+                    if api("POST", f"/cases/{case['id']}/retry"):
+                        st.rerun()
+            with st.expander("Граф и шаги проверки обращения"):
+                if st.button("Показать граф обращения", key="case-graph-" + case["id"]):
+                    events = api("GET", f"/cases/{case['id']}/trace")
+                    if events is not None:
+                        st.session_state.case_trace_view = {"case": case["id"], "events": events}
+                trace = st.session_state.get("case_trace_view", {})
+                if trace.get("case") == case["id"]:
+                    st.mermaid_chart(
+                        execution_graph(trace["events"], "incidents"),
+                        alt="Шаги проверки обращения на схеме с ветвями",
+                    )
+                    st.caption(
+                        "Номера на ветках показывают порядок вызовов. Несколько номеров — повторный поиск или чтение."
+                    )
+                    for number, event in enumerate(
+                        [e for e in trace["events"] if e["type"] == "tool_result"], 1
+                    ):
+                        st.write(f"Шаг {number}")
+                        tool_result(event["data"])
             if agent.get("answer"):
                 with st.expander("Ответ и основания проверки"):
                     st.markdown(readable(agent["answer"], NAMES))
@@ -719,6 +762,10 @@ elif page == "Согласование":
         with st.container(border=True):
             st.subheader(readable(p["title"], NAMES))
             st.caption(KINDS[d["kind"]] + " · " + STATUS.get(d["status"], d["status"]))
+            if p.get("evidence_status") == "unverified_report":
+                st.warning(
+                    "Основание — сообщение пользователя. Подтверждающего акта нет; факт требует проверки. Это предложение на согласование."
+                )
             if p.get("validated_plan"):
                 display_plan = dict(p["validated_plan"])
                 rows_key = "schedule" if "schedule" in display_plan else "selected"

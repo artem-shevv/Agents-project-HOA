@@ -279,9 +279,9 @@ def render(api, names, table, tool_result, watch, tool_names, ready):
             st.markdown(readable(run["answer"], names))
     events = api("GET", f"/runs/{chosen}/trace") or []
     with st.expander("Фактический граф работы по этому запросу"):
-        st.mermaid_chart(execution_graph(events), alt="Наблюдаемый путь запроса")
+        st.mermaid_chart(execution_graph(events, scenario), alt="Наблюдаемый путь запроса на исходной схеме")
         st.caption(
-            "Граф построен по сохранённым событиям: выбор модели, результаты функций и сохранение черновика. Это наблюдаемые действия, а не скрытые рассуждения."
+            "Исходная схема сохранена. Зелёные ветки использованы; номера совпадают с шагами таблицы ниже. Несколько номеров у поиска или чтения показывают повторные вызовы. Серые ветки остались возможными. Это журнал наблюдений, а не скрытые рассуждения."
         )
     observed = assessment(scenario, events)
     for row in observed:

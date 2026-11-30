@@ -1,6 +1,6 @@
 # Сохранение черновика: `prepare_action`
 
-Сохраняет только черновик с изученными основаниями; не утверждает. [Код функции](https://github.com/artem-shevv/Agents-project-HOA/blob/main/src/hoa/agent.py#L157).
+Сохраняет черновик с документами либо по неподтверждённому сообщению; не утверждает. [Код функции](https://github.com/artem-shevv/Agents-project-HOA/blob/main/src/hoa/agent.py#L163).
 
 Вопрос → агент выбирает функцию → результат → ответ либо следующий инструмент.
 

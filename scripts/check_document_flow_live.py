@@ -1,0 +1,142 @@
+"""Isolated acceptance: real semantic upload and optional pinned-model complaint checks."""
+
+import argparse
+import json
+import time
+import uuid
+
+from fastapi.testclient import TestClient
+from qdrant_client import models
+
+from hoa.api import create_app
+from hoa.config import MODEL, PROVIDER, Settings
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(
+        "--live-model", action="store_true", help="Two paid requests, isolated from the active demonstration"
+    )
+    args = parser.parse_args()
+    cfg = Settings(workspace="verify-docs-" + uuid.uuid4().hex[:10])
+    app = create_app(cfg, automatic_dispatch=True)
+    report = {"workspace": cfg.workspace, "active_demo_unchanged": True}
+    uploaded = None
+    with TestClient(app) as client:
+        for _ in range(120):
+            if client.get("/health").json()["ready"]:
+                break
+            time.sleep(0.5)
+        assert client.get("/health").json()["ready"]
+        manager = {
+            "Authorization": "Bearer " + client.post("/auth/demo", json={"role": "manager"}).json()["token"]
+        }
+        resident = {
+            "Authorization": "Bearer " + client.post("/auth/demo", json={"role": "resident"}).json()["token"]
+        }
+        query = "упали от ветра мусорные баки, согласуйте уборку"
+
+        def ask(text):
+            result = client.post("/notices", headers=resident, json={"text": text, "nonce": uuid.uuid4().hex})
+            result.raise_for_status()
+            id = result.json()["id"]
+            started = time.monotonic()
+            while time.monotonic() - started < 410:
+                run = client.get("/runs/" + id, headers=resident).json()
+                if run["status"] in {"done", "failed", "refused"}:
+                    break
+                time.sleep(0.5)
+            assert run["status"] == "done", run.get("error")
+            events = client.get(f"/runs/{id}/trace", headers=resident).json()
+            usage = [e["data"] for e in events if e["type"] == "usage"]
+            assert usage and all(
+                u["model"] == MODEL and u["requested_provider"] == PROVIDER and u["allow_fallbacks"] is False
+                for u in usage
+            )
+            return run, events
+
+        try:
+            before = client.post(
+                "/documents/search", headers=manager, json={"text": query, "scenario": "incidents"}
+            ).json()
+            assert not before["results"]
+            report["before_matches"] = 0
+            print("No relevant act before upload: PASS", flush=True)
+            if args.live_model:
+                run, events = ask(query)
+                drafts = client.get("/drafts", headers=manager).json()
+                draft = next(d for d in drafts if d["run"] == run["id"])
+                assert (
+                    draft["payload"].get("evidence_status") == "unverified_report"
+                    and not draft["payload"]["sources"]
+                )
+                assert not client.get("/tickets", headers=manager).json()
+                report["complaint_without_act"] = {
+                    "status": run["status"],
+                    "evidence_status": "unverified_report",
+                    "model_calls": sum(e["type"] == "model" for e in events),
+                }
+                print("Real resident agent, no act -> unverified draft, no approval: PASS", flush=True)
+            content = "Акт осмотра контейнерной площадки. После сильного ветра мусорные баки опрокинуты, мусор разлетелся по двору. Предложено проверить площадку и согласовать уборку."
+            result = client.post(
+                "/documents/upload",
+                headers=manager,
+                data={
+                    "title": "Акт осмотра мусорных баков после ветра",
+                    "scenario": "incidents",
+                    "resident_visible": "true",
+                },
+                files={"file": ("act.txt", content.encode(), "text/plain")},
+            )
+            result.raise_for_status()
+            uploaded = result.json()["document"]
+            assert result.json()["indexed"]
+            after = client.post(
+                "/documents/search", headers=manager, json={"text": query, "scenario": "incidents"}
+            ).json()
+            assert any(h["source_id"] == uploaded["id"] for h in after["results"])
+            assert (
+                client.get(f"/documents/{uploaded['id']}/download", headers=manager).content
+                == content.encode()
+            )
+            report["after_matches"] = len(after["results"])
+            report["uploaded_source_found"] = True
+            print(
+                "Real FastEmbed/Qdrant: upload -> same index -> semantic retrieval -> original download: PASS",
+                flush=True,
+            )
+            if args.live_model:
+                run, events = ask(
+                    "Найди документ об опрокинутых ветром мусорных баках. Прочитай первоисточник и коротко перескажи его. Новую заявку не создавай."
+                )
+                assert any(
+                    e["type"] == "tool_result"
+                    and e["data"].get("tool") == "read_document"
+                    and e["data"]["result"].get("id") == uploaded["id"]
+                    for e in events
+                )
+                report["resident_reads_uploaded_act"] = {
+                    "status": run["status"],
+                    "model_calls": sum(e["type"] == "model" for e in events),
+                }
+                print(
+                    "Real resident agent searches and reads explicitly shared uploaded act: PASS", flush=True
+                )
+            report["pass"] = True
+        finally:
+            if uploaded:
+                app.state.search.client.delete(
+                    app.state.search.collection,
+                    points_selector=models.Filter(
+                        must=[models.FieldCondition(key="doc", match=models.MatchValue(value=uploaded["id"]))]
+                    ),
+                    wait=True,
+                )
+    out = cfg.runtime / "verification" / "document-flow.json"
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8")
+    print("Isolated verification complete; no documents or runs added to the active demo.")
+
+
+if __name__ == "__main__":
+    main()

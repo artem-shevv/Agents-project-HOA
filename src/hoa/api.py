@@ -1,14 +1,13 @@
 from __future__ import annotations
 
 import asyncio
-import hashlib
 import hmac
 import json
 import time
 from contextlib import asynccontextmanager
 from typing import Literal
 
-from fastapi import Depends, FastAPI, Header, HTTPException, Request
+from fastapi import Depends, FastAPI, File, Form, Header, HTTPException, Request, UploadFile
 from fastapi.responses import FileResponse, StreamingResponse
 from google.adk.sessions import DatabaseSessionService
 from itsdangerous import BadSignature, SignatureExpired, URLSafeTimedSerializer
@@ -16,6 +15,7 @@ from pydantic import BaseModel, Field
 
 from hoa.agent import execute_run
 from hoa.config import Settings, env
+from hoa.documents import MAX_BYTES, Documents, document_path, uploaded_sources
 from hoa.domain import Domain
 from hoa.importer import import_dataset
 from hoa.presentation import catalog
@@ -61,6 +61,7 @@ class DemoLogin(BaseModel):
 
 class SearchQuery(BaseModel):
     text: str = Field(min_length=2, max_length=400)
+    scenario: str | None = None
 
 
 class WorkDetails(BaseModel):
@@ -84,6 +85,7 @@ def create_app(
     cfg = settings or Settings()
     store = Store(cfg.db)
     flow = Workflow(store)
+    document_store = Documents(store, cfg)
     state = {"ready": False, "index_error": None, "worker_seen": 0.0}
     jobs = set()
     search = search_override or Search(cfg, store)
@@ -131,6 +133,7 @@ def create_app(
         title="ТСЖ · Ассистент правления", lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None
     )
     app.state.store, app.state.runtime_state = store, state
+    app.state.search = search
 
     @app.middleware("http")
     async def headers(request, call_next):
@@ -373,13 +376,99 @@ def create_app(
         allowed = {z["id"] for z in store.records(user["house"], "zone")}
         for i in store.records(user["house"], "incident"):
             allowed.update({i["id"], i["source_id"]})
+        allowed.update(uploaded_sources(store, user["house"], "incidents", resident=True))
         return {k: v for k, v in names.items() if k in allowed}
 
     @app.post("/documents/search")
     async def semantic_search(body: SearchQuery, user=Depends(manager)):
         if not state["ready"]:
             raise HTTPException(503, "Поиск ещё подготавливается")
-        return await asyncio.to_thread(search.query, user["house"], body.text, 8)
+        allowed = None
+        if body.scenario:
+            from hoa.scenarios import SOURCES
+
+            if body.scenario not in SCENARIOS:
+                raise HTTPException(422, "Неизвестная область поиска")
+            base = SOURCES.get(body.scenario)
+            allowed = (
+                base + uploaded_sources(store, user["house"], body.scenario) if base is not None else None
+            )
+        return await asyncio.to_thread(search.query, user["house"], body.text, 8, allowed)
+
+    @app.get("/cases/{id}/trace")
+    def case_trace(id: str, user=Depends(current)):
+        case = store.one("SELECT run,resident FROM cases WHERE id=? AND house=?", (id, user["house"]))
+        if not case or (user["role"] != "manager" and case["resident"] != user["id"]):
+            raise HTTPException(404, "Обращение не найдено")
+        return [
+            {"type": r["type"], "data": json.loads(r["data"])}
+            for r in store.all("SELECT type,data FROM events WHERE run=? ORDER BY id", (case["run"],))
+        ]
+
+    async def index_upload(doc):
+        try:
+            await asyncio.to_thread(search.index_document, doc)
+            return document_store.set_index_status(doc, "ready")
+        except Exception as exc:
+            return document_store.set_index_status(doc, "failed", type(exc).__name__)
+
+    @app.post("/documents/upload", status_code=201)
+    async def upload_document(
+        title: str = Form(...),
+        scenario: str = Form("incidents"),
+        resident_visible: bool = Form(False),
+        text: str = Form(""),
+        file: UploadFile | None = File(None),
+        user=Depends(manager),
+    ):
+        if file and text.strip():
+            raise HTTPException(422, "Выберите файл или вставьте текст, а не оба варианта сразу")
+        if file:
+            try:
+                content = await file.read(MAX_BYTES + 1)
+                filename = file.filename or "document.txt"
+            finally:
+                await file.close()
+        else:
+            content, filename = text.encode("utf-8"), "document.txt"
+        try:
+            doc, duplicate = await asyncio.to_thread(
+                document_store.add, user, title, filename, content, scenario, resident_visible
+            )
+        except ValueError as exc:
+            raise HTTPException(422, str(exc)) from None
+        if doc.get("index_status") != "ready":
+            doc = await index_upload(doc)
+        indexed = doc["index_status"] == "ready"
+        return {
+            "document": doc,
+            "indexed": indexed,
+            "duplicate": duplicate,
+            "message": "Документ доступен для поиска и чтения агентом"
+            if indexed
+            else "Файл сохранён, индекс пока недоступен. Повторите индексацию; повторная загрузка не нужна.",
+        }
+
+    @app.post("/documents/{id}/index")
+    async def retry_document_index(id: str, user=Depends(manager)):
+        row = store.one("SELECT payload FROM documents WHERE id=? AND house=?", (id, user["house"]))
+        if not row:
+            raise HTTPException(404, "Документ не найден")
+        doc = json.loads(row["payload"])
+        if doc.get("origin") != "upload":
+            raise HTTPException(409, "Исходные документы индексируются при запуске")
+        doc = await index_upload(doc)
+        return {"document": doc, "indexed": doc["index_status"] == "ready"}
+
+    @app.post("/cases/{id}/retry")
+    def retry_case(id: str, user=Depends(current)):
+        case = store.one("SELECT id,resident FROM cases WHERE id=? AND house=?", (id, user["house"]))
+        if not case or (user["role"] != "manager" and case["resident"] != user["id"]):
+            raise HTTPException(404, "Обращение не найдено")
+        try:
+            return flow.retry_case(id, user["house"])
+        except ValueError as exc:
+            raise HTTPException(409, str(exc)) from None
 
     @app.get("/cases")
     def cases(user=Depends(current)):
@@ -443,11 +532,10 @@ def create_app(
         if not row:
             raise HTTPException(404, "Источник не найден")
         doc = json.loads(row["payload"])
-        path = (cfg.dataset / doc["file"]).resolve()
-        if not path.is_relative_to(cfg.dataset.resolve()) or not path.is_file():
-            raise HTTPException(404, "Файл отсутствует")
-        if hashlib.sha256(path.read_bytes()).hexdigest() != doc["sha256"]:
-            raise HTTPException(409, "Документ изменён после импорта")
+        try:
+            path = document_path(cfg, doc)
+        except ValueError as exc:
+            raise HTTPException(409, str(exc)) from None
         return FileResponse(path, filename=path.name)
 
     @app.get("/drafts")

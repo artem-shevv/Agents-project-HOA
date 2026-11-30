@@ -1,6 +1,6 @@
 # Данные дома: `get_house_context`
 
-Дом, дата расчёта и доступные подъезды. [Код функции](https://github.com/artem-shevv/Agents-project-HOA/blob/main/src/hoa/agent.py#L102).
+Дом, дата расчёта и доступные подъезды. [Код функции](https://github.com/artem-shevv/Agents-project-HOA/blob/main/src/hoa/agent.py#L108).
 
 Вопрос → агент выбирает функцию → результат → ответ либо следующий инструмент.
 

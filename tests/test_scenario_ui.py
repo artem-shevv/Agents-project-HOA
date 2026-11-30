@@ -18,6 +18,9 @@ class NoModelSearch:
     def prepare(self):
         pass
 
+    def index_document(self, doc):
+        pass
+
 
 @pytest.fixture
 def ui_server(tmp_path, dataset, monkeypatch):
@@ -125,3 +128,19 @@ def test_old_completed_checks_do_not_appear_until_explicitly_opened(ui_server):
     app.button(key="open-past-consumption").click().run(timeout=25)
     assert any("ПРЕЖНИЙ РЕЗУЛЬТАТ" in m.value for m in app.markdown)
     assert sum("mermaid\n" in m.value for m in app.markdown) == 2
+
+
+def test_document_module_accepts_pasted_text_without_starting_an_agent(ui_server):
+    app = manager_app()
+    app.radio(key="page").set_value("Добавить документы").run(timeout=25)
+    assert not app.exception
+    next(t for t in app.text_input if t.label == "Название документа").set_value(
+        "Акт осмотра контейнерной площадки"
+    )
+    next(t for t in app.text_area if t.label == "Или вставьте текст документа").set_value(
+        "Ветер опрокинул мусорные баки. Требуется уборка."
+    )
+    next(b for b in app.button if b.label == "Добавить и обновить поиск").click().run(timeout=25)
+    assert not app.exception
+    assert any("Документ доступен" in s.value for s in app.success)
+    assert not ui_server.all("SELECT * FROM runs")

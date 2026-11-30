@@ -91,7 +91,7 @@ async def test_real_adk_loop_finishes_and_caches_repeated_tool_reads(store, monk
     assert store.all("SELECT * FROM events WHERE run=? AND type='tool_result'", (run_id,))
 
 
-async def test_failed_draft_cannot_be_reported_as_a_successful_run(store, monkeypatch):
+async def test_missing_evidence_is_a_soft_answer_without_a_false_saved_draft_claim(store, monkeypatch):
     from google.adk.sessions import InMemorySessionService
 
     from hoa.agent import execute_run
@@ -130,8 +130,8 @@ async def test_failed_draft_cannot_be_reported_as_a_successful_run(store, monkey
     )
     await execute_run(store, None, InMemorySessionService(), store.claim())
     run = store.one("SELECT status,answer,error FROM runs WHERE id=?", (run_id,))
-    assert run["status"] == "failed" and not run["answer"]
-    assert "Черновик не сохранён" in run["error"]
+    assert run["status"] == "done" and not run["error"]
+    assert "Черновик не сохранён" in run["answer"]
     assert not store.all("SELECT * FROM drafts")
 
 

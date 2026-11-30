@@ -1,6 +1,6 @@
 # Расчёт бюджета: `calculate_budget`
 
-CP-SAT сохраняет обязательные статьи и резерв в пределах лимита. [Код функции](https://github.com/artem-shevv/Agents-project-HOA/blob/main/src/hoa/agent.py#L149).
+CP-SAT сохраняет обязательные статьи и резерв в пределах лимита. [Код функции](https://github.com/artem-shevv/Agents-project-HOA/blob/main/src/hoa/agent.py#L155).
 
 Вопрос → агент выбирает функцию → результат → ответ либо следующий инструмент.
 

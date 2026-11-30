@@ -7,6 +7,7 @@ import re
 from datetime import datetime, timedelta
 
 STATUS = {
+    "uploaded_unverified": "Загружен пользователем; подлинность не подтверждена",
     "pending": "Ожидает согласования",
     "partial": "Согласована часть пунктов",
     "superseded": "Заменён новым вариантом",
