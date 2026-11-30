@@ -582,9 +582,13 @@ elif page in {"Обращения и работы", "Мои обращения"}
                 if st.button("Показать граф обращения", key="case-graph-" + case["id"]):
                     events = api("GET", f"/cases/{case['id']}/trace")
                     if events is not None:
-                        st.session_state.case_trace_view = {"case": case["id"], "events": events}
+                        st.session_state.case_trace_view = {
+                            "case": case["id"],
+                            "run": case["run"],
+                            "events": events,
+                        }
                 trace = st.session_state.get("case_trace_view", {})
-                if trace.get("case") == case["id"]:
+                if trace.get("case") == case["id"] and trace.get("run") == case["run"]:
                     st.mermaid_chart(
                         execution_graph(trace["events"], "incidents"),
                         alt="Шаги проверки обращения на схеме с ветвями",

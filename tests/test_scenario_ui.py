@@ -144,3 +144,22 @@ def test_document_module_accepts_pasted_text_without_starting_an_agent(ui_server
     assert not app.exception
     assert any("Документ доступен" in s.value for s in app.success)
     assert not ui_server.all("SELECT * FROM runs")
+
+
+def test_retry_clears_previous_execution_graph(ui_server):
+    from hoa.workflow import Workflow
+
+    with ui_server.connection() as db:
+        db.execute("INSERT INTO sessions VALUES('retry-ui','resident','Обращение',0)")
+    run = ui_server.enqueue("resident", "retry-ui", "Мусорные баки упали от ветра", "retry-ui-123", "notice")
+    case = Workflow(ui_server).create_case("H1", "resident", run, "Мусорные баки упали от ветра")
+    ui_server.finish(run, "", "failed", "old missing evidence")
+    ui_server.event(run, "error", {"message": "old missing evidence"})
+    app = manager_app()
+    app.radio(key="page").set_value("Обращения и работы").run(timeout=25)
+    app.button(key="case-graph-" + case["id"]).click().run(timeout=25)
+    assert sum("mermaid\n" in m.value for m in app.markdown) == 1
+    app.button(key="retry-case-" + case["id"]).click().run(timeout=25)
+    assert not app.exception
+    assert sum("mermaid\n" in m.value for m in app.markdown) == 0
+    assert ui_server.one("SELECT run FROM cases WHERE id=?", (case["id"],))["run"] != run
