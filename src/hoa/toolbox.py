@@ -80,25 +80,12 @@ def source_info(name):
     return result
 
 
-def render_tools(names=None):
+def render_tools():
     import streamlit as st
 
-    selected = list(names or TOOL_INFO)
-    st.caption(
-        "Агент выбирает функции и их порядок по вопросу и полученным данным. Сами функции читают источники и выполняют проверяемые расчёты."
-    )
-    for name in selected:
-        info = TOOL_INFO[name]
+    st.subheader("Инструменты в проекте")
+    rows = ["| Инструмент | Что делает |", "|---|---|"]
+    for name, (_, description, _, _) in TOOL_INFO.items():
         source = source_info(name)
-        st.markdown(f"**`{name}`** — {info[1]} [Код функции]({source['link']})")
-    choice = st.selectbox(
-        "Показать исходный код function tool",
-        selected,
-        format_func=lambda x: TOOL_INFO[x][0],
-        key="inspect-tool-" + "-".join(selected),
-    )
-    source = source_info(choice)
-    st.code(source["code"], language="python")
-    if source.get("calculation_link"):
-        st.markdown("[Реализация расчёта в domain.py](" + source["calculation_link"] + ")")
-    st.markdown("[Где ADK получает функции: Tools.exposed()](" + source["registration_link"] + ")")
+        rows.append(f"| [`{name}`]({source['link']}) | {description} |")
+    st.markdown("\n".join(rows))

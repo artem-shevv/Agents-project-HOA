@@ -60,6 +60,13 @@ def manager_app():
     return app
 
 
+def open_section(app, section, tab=None):
+    app.radio(key="page").set_value(section).run(timeout=25)
+    if tab:
+        app.radio(key="section-" + section).set_value(tab).run(timeout=25)
+    assert not app.exception
+
+
 def test_work_details_lead_to_an_editable_scoped_planning_task(ui_server):
     from hoa.workflow import Workflow
 
@@ -74,7 +81,7 @@ def test_work_details_lead_to_an_editable_scoped_planning_task(ui_server):
     flow.decide(draft["id"], "H1", "manager", True)
     work = flow.work_orders("H1")[0]
     app = manager_app()
-    app.radio(key="page").set_value("График бригад").run(timeout=25)
+    open_section(app, "Работы", "График бригад")
     next(s for s in app.selectbox if s.label == "Нужный специалист").set_value("plumber")
     next(b for b in app.button if b.label == "Сохранить параметры работы").click().run(timeout=25)
     assert not app.exception
@@ -82,8 +89,8 @@ def test_work_details_lead_to_an_editable_scoped_planning_task(ui_server):
     assert any("Параметры сохранены" in s.value for s in app.success)
     app.button(key="plan-work-" + work["id"]).click().run(timeout=25)
     assert not app.exception
-    assert app.radio(key="page").value == "Проверка агента"
-    assert app.radio(key="evaluation_scenario").value == "schedule"
+    assert app.radio(key="page").value == "Помощник"
+    assert app.selectbox(key="evaluation_scenario").value == "schedule"
     assert work["job_id"] in app.text_area(key="task-schedule").value
     assert not ui_server.all("SELECT * FROM runs")
     assert not ui_server.all("SELECT * FROM assignments")
@@ -116,7 +123,8 @@ def test_ui_approved_schedule_can_be_executed_and_seen_by_resident(ui_server):
     assert not app.exception
     assert any("Назначено работ: 1" in s.value for s in app.success)
     app.button(key="decision-next").click().run(timeout=25)
-    assert app.radio(key="page").value == "График бригад" and not app.exception
+    assert app.radio(key="page").value == "Работы" and not app.exception
+    assert app.radio(key="section-Работы").value == "График бригад"
     app.button(key="start-" + work["id"]).click().run(timeout=25)
     next(t for t in app.text_area if t.label == "Результат работ и основание завершения").set_value(
         "Таймер проверен, освещение восстановлено"
@@ -125,12 +133,13 @@ def test_ui_approved_schedule_can_be_executed_and_seen_by_resident(ui_server):
     assert not app.exception
     assert flow.cases("H1", "resident")[0]["status"] == "completed"
     assert flow.calendar("H1")["assignments"][0]["status"] == "completed"
-    app.radio(key="page").set_value("Планы").run(timeout=25)
+    open_section(app, "Работы", "Планы")
     assert not app.exception
     assert any("Таймер проверен" in str(d.value) for d in app.dataframe)
     resident = AppTest.from_file(str(ROOT / "src/hoa/ui.py")).run(timeout=25)
     next(b for b in resident.button if b.label == "Войти как житель").click().run(timeout=25)
     assert not resident.exception
+    open_section(resident, "Уведомления")
     assert any("Работы завершены" in h.value for h in resident.subheader)
 
 
@@ -138,7 +147,7 @@ def test_ui_can_add_cleanup_crew_with_real_persisted_shift(ui_server):
     from hoa.workflow import Workflow
 
     app = manager_app()
-    app.radio(key="page").set_value("График бригад").run(timeout=25)
+    open_section(app, "Работы", "График бригад")
     next(t for t in app.text_input if t.label == "Название бригады").set_value("Бригада уборки двора")
     next(b for b in app.button if b.label == "Сохранить бригаду и смены").click().run(timeout=25)
     assert not app.exception
@@ -150,20 +159,63 @@ def test_ui_can_add_cleanup_crew_with_real_persisted_shift(ui_server):
 
 def test_five_workspaces_show_data_and_editable_agent_task(ui_server):
     app = manager_app()
-    assert app.radio(key="page").value == "Проверка агента"
+    assert app.radio(key="page").value == "Главная"
+    assert app.radio(key="page").options == [
+        "Главная",
+        "Помощник",
+        "Работы",
+        "Документы",
+        "Согласование",
+        "Справка",
+    ]
+    open_section(app, "Помощник")
     for scenario in SCENARIOS:
-        app.radio(key="evaluation_scenario").set_value(scenario).run(timeout=25)
+        app.selectbox(key="evaluation_scenario").set_value(scenario).run(timeout=25)
         assert not app.exception, scenario
         assert len(app.dataframe) >= 1, scenario
-        assert app.text_area(key="task-" + scenario).value == SCENARIOS[scenario]["prompt"]
+        assert app.text_area(key="task-" + scenario).value == ""
         assert any(b.label == "Отправить агенту" for b in app.button)
-        assert sum("mermaid\n" in m.value for m in app.markdown) == 1
-        app.button(key=f"quick-{scenario}-1").click().run(timeout=25)
+        assert not any("mermaid\n" in m.value for m in app.markdown)
+        assert not app.get("code")
+        app.selectbox(key="example-" + scenario).set_value(QUICK_QUESTIONS[scenario][1][0]).run(timeout=25)
         assert app.text_area(key="task-" + scenario).value == QUICK_QUESTIONS[scenario][1][1]
         assert not app.exception
     assert not ui_server.all("SELECT * FROM runs")
     assert not ui_server.all("SELECT * FROM drafts")
     assert not ui_server.all("SELECT * FROM assignments")
+    open_section(app, "Справка")
+    app.radio(key="help-section").set_value("Схемы задач").run(timeout=25)
+    assert sum("mermaid\n" in m.value for m in app.markdown) == 1
+
+
+def test_help_displays_whole_demo_and_real_adk_tool_without_persisting_work(ui_server):
+    app = manager_app()
+    open_section(app, "Справка")
+    app.radio(key="help-section").set_value("Демонстрация").run(timeout=25)
+    code = [element.proto.code_text for element in app.get("code")]
+    assert len(code) == 1
+    assert all(
+        name in code[0] for name in ("embedding_text", "document_payload", "qdrant_filter", "query_points")
+    )
+    assert not app.expander
+    topic = next(box for box in app.selectbox if box.label == "Что посмотреть")
+    topic.set_value("Планирование CP-SAT").run(timeout=25)
+    assert any("solver.solve(model)" in element.proto.code_text for element in app.get("code"))
+    assert not app.expander
+    next(box for box in app.selectbox if box.label == "Что посмотреть").set_value("Инструменты агента").run(
+        timeout=25
+    )
+    app.number_input(key="adk-deadline").set_value(1)
+    next(b for b in app.button if b.label == "Вызвать инструмент через ADK").click().run(timeout=25)
+    assert not app.exception
+    result = app.session_state["adk-boundary-preview-result"]["result"]
+    assert result["status"] == "INFEASIBLE"
+    assert not ui_server.all("SELECT * FROM runs")
+    assert not ui_server.all("SELECT * FROM assignments")
+    app.radio(key="help-section").set_value("Стек разработки").run(timeout=25)
+    assert any(
+        "OpenAI Python SDK" in element.value and "aiosqlite" in element.value for element in app.markdown
+    )
 
 
 def test_ui_approves_only_selected_work_and_hides_legacy_budget(ui_server):
@@ -202,11 +254,12 @@ def test_existing_running_check_does_not_block_workspace_navigation(ui_server):
         "manager", "active-evaluation", "Проверь потребление", "active-eval-123", scenario="consumption"
     )
     app = manager_app()
+    open_section(app, "Помощник")
     assert not any(b.label == "Показать ход выполнения" for b in app.button)
-    app.toggle(key="history-consumption").set_value(True).run(timeout=25)
+    app.selectbox(key="past-consumption").set_value("active-evaluation").run(timeout=25)
     app.button(key="open-past-consumption").click().run(timeout=25)
     assert any(b.label == "Показать ход выполнения" for b in app.button)
-    app.radio(key="evaluation_scenario").set_value("quotes").run(timeout=25)
+    app.selectbox(key="evaluation_scenario").set_value("quotes").run(timeout=25)
     assert not app.exception
     assert app.text_area(key="task-quotes")
 
@@ -218,16 +271,17 @@ def test_old_completed_checks_do_not_appear_until_explicitly_opened(ui_server):
     ui_server.finish(run, "ПРЕЖНИЙ РЕЗУЛЬТАТ")
     ui_server.event(run, "final", {"text": "ПРЕЖНИЙ РЕЗУЛЬТАТ", "status": "done"})
     app = manager_app()
+    open_section(app, "Помощник")
     assert not any("ПРЕЖНИЙ РЕЗУЛЬТАТ" in m.value for m in app.markdown)
-    app.toggle(key="history-consumption").set_value(True).run(timeout=25)
+    app.selectbox(key="past-consumption").set_value("past-check").run(timeout=25)
     app.button(key="open-past-consumption").click().run(timeout=25)
     assert any("ПРЕЖНИЙ РЕЗУЛЬТАТ" in m.value for m in app.markdown)
-    assert sum("mermaid\n" in m.value for m in app.markdown) == 2
+    assert sum("mermaid\n" in m.value for m in app.markdown) == 1
 
 
 def test_document_module_accepts_pasted_text_without_starting_an_agent(ui_server):
     app = manager_app()
-    app.radio(key="page").set_value("Добавить документы").run(timeout=25)
+    open_section(app, "Документы", "Добавление")
     assert not app.exception
     next(t for t in app.text_input if t.label == "Название документа").set_value(
         "Акт осмотра контейнерной площадки"
@@ -235,7 +289,7 @@ def test_document_module_accepts_pasted_text_without_starting_an_agent(ui_server
     next(t for t in app.text_area if t.label == "Или вставьте текст документа").set_value(
         "Ветер опрокинул мусорные баки. Требуется уборка."
     )
-    next(b for b in app.button if b.label == "Добавить и обновить поиск").click().run(timeout=25)
+    next(b for b in app.button if b.label == "Добавить документ").click().run(timeout=25)
     assert not app.exception
     assert any("Документ доступен" in s.value for s in app.success)
     assert not ui_server.all("SELECT * FROM runs")
@@ -251,7 +305,7 @@ def test_retry_clears_previous_execution_graph(ui_server):
     ui_server.finish(run, "", "failed", "old missing evidence")
     ui_server.event(run, "error", {"message": "old missing evidence"})
     app = manager_app()
-    app.radio(key="page").set_value("Обращения и работы").run(timeout=25)
+    open_section(app, "Работы", "Обращения")
     app.button(key="case-graph-" + case["id"]).click().run(timeout=25)
     assert sum("mermaid\n" in m.value for m in app.markdown) == 1
     app.button(key="retry-case-" + case["id"]).click().run(timeout=25)

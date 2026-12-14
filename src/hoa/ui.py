@@ -16,11 +16,10 @@ import streamlit as st
 
 from hoa.document_ui import render as document_workspace
 from hoa.document_ui import search_form, work_choices
+from hoa.help_ui import render as help_workspace
 from hoa.presentation import DOC_NAMES, FIELDS, KINDS, STATUS, document_text, readable, value
-from hoa.scenario_graphs import execution_graph
 from hoa.scenario_ui import render as scenario_workspace
-from hoa.technical_ui import search_code
-from hoa.toolbox import render_tools
+from hoa.scenario_ui import trace_view
 
 API = os.getenv("API_URL", "http://localhost:8000")
 st.set_page_config(page_title="Тихий двор · ТСЖ", page_icon="🏡", layout="wide")
@@ -29,9 +28,10 @@ st.markdown(
 .stApp {background:#f5f7fa;color:#1c2c3c}
 [data-testid="stToolbar"] {display:none}
 [data-testid="stSidebar"] {background:white;border-right:1px solid #e3e9ef}
-.block-container {padding-top:2rem;max-width:1380px}
-h1,h2,h3 {letter-spacing:-.03em;color:#122b40}
-[data-testid="stMetric"],[data-testid="stChatMessage"] {background:white;border:1px solid #e3e9ef;border-radius:14px;padding:16px}
+.block-container {padding-top:2.5rem;max-width:1120px}
+h1,h2,h3 {letter-spacing:-.025em;color:#122b40}
+[data-testid="stSidebar"] [role="radiogroup"] label {margin-bottom:.2rem}
+[data-testid="stMetric"] {background:white;border:1px solid #e3e9ef;border-radius:12px;padding:1rem}
 </style>""",
     unsafe_allow_html=True,
 )
@@ -68,6 +68,44 @@ def api(method, path, body=None, *, raw=False, data=None, files=None):
 def go(page, **state):
     st.session_state.update(navigate_to=page, **state)
     st.rerun()
+
+
+MANAGER_PAGES = {
+    "Главная": {"Обзор": "Обзор"},
+    "Помощник": {"По задаче": "Проверка агента", "Свободный вопрос": "Помощник"},
+    "Работы": {"Обращения": "Обращения и работы", "График бригад": "График бригад", "Планы": "Планы"},
+    "Документы": {"Поиск": "Документы", "Добавление": "Добавить документы"},
+    "Согласование": {"Согласование": "Согласование"},
+    "Справка": {"Справка": "Справка"},
+}
+RESIDENT_PAGES = {page: {page: page} for page in ("Мои обращения", "Уведомления", "Справка")}
+
+
+def navigation(sections):
+    target = st.session_state.pop("navigate_to", None)
+    if target:
+        for section, routes in sections.items():
+            for label, route in routes.items():
+                if target == route:
+                    st.session_state.page = section
+                    st.session_state["section-" + section] = label
+    with st.sidebar:
+        st.title("Тихий двор")
+        st.caption("Кабинет менеджера" if MANAGER else "Кабинет жильца")
+        if st.session_state.get("page") not in sections:
+            st.session_state.page = next(iter(sections))
+        section = st.radio("Разделы", list(sections), key="page", label_visibility="collapsed")
+        st.divider()
+        if st.button("Сменить пользователя"):
+            st.session_state.clear()
+            st.rerun()
+    routes = sections[section]
+    if len(routes) == 1:
+        return next(iter(routes.values()))
+    label = st.radio(
+        "Вкладки", list(routes), horizontal=True, key="section-" + section, label_visibility="collapsed"
+    )
+    return routes[label]
 
 
 def ask(text):
@@ -244,12 +282,12 @@ def tool_result(event):
     sources(event.get("sources", []), "Просмотренные источники")
 
 
-def watch(id):
+def watch(id, *, show_details=True):
     cursor, pending_id = 0, 0
     started = time.monotonic()
     progress_box, answer_box, detail_box = st.container(), st.container(), st.container()
     log = []
-    with progress_box, st.status("Обращение в очереди…", expanded=True) as status:
+    with progress_box, st.status("Запрос в очереди…", expanded=False) as status:
         while time.monotonic() - started < 410:
             try:
                 with (
@@ -278,11 +316,8 @@ def watch(id):
                             if kind == "tool_start":
                                 label = TOOLS.get(data["tool"], "Проверка данных")
                                 status.update(label=label)
-                                st.write("✓ " + label)
-                            elif kind == "tool_result":
+                            elif kind == "tool_result" and show_details:
                                 log.append(data)
-                            elif kind == "draft":
-                                st.info("Документ готов к проверке менеджером в разделе «Согласование».")
                             elif kind == "status":
                                 status.update(label=data["message"])
                             elif kind == "end":
@@ -300,7 +335,7 @@ def watch(id):
                                     with detail_box.expander("Что проверено и на чём основан ответ"):
                                         for event in log:
                                             tool_result(event)
-                                return
+                                return True
             except (httpx.HTTPError, ValueError):
                 status.update(label="Восстанавливаю соединение с сохранённого шага…")
                 time.sleep(1)
@@ -308,11 +343,10 @@ def watch(id):
 
 
 def login():
-    st.title("🏡 Тихий двор")
-    st.write("Помощник по управлению домом: обращения, документы, расходы и ремонтные бригады.")
+    st.title("Тихий двор")
+    st.write("Личный кабинет вашего дома")
     config = api("GET", "/public-config") or {}
     if config.get("demo_login"):
-        st.subheader("Посмотреть возможности")
         a, b = st.columns(2)
         for column, role, title, description in [
             (a, "resident", "Войти как житель", "Отправить обращение, увидеть его этапы и уведомления дома"),
@@ -320,7 +354,7 @@ def login():
                 b,
                 "manager",
                 "Войти как менеджер",
-                "Проверить документы, согласовать бюджет и назначить бригады",
+                "Рассматривать обращения, искать документы и планировать работы",
             ),
         ]:
             with column, st.container(border=True):
@@ -382,6 +416,7 @@ if st.session_state.get("workspace_id") != workspace_id:
             "session_id",
             "semantic_result",
             "solver-preview",
+            "adk-boundary-preview-result",
             "document_probe",
             "document_upload_result",
             "pending_prompt",
@@ -390,100 +425,63 @@ if st.session_state.get("workspace_id") != workspace_id:
     st.session_state.workspace_id = workspace_id
 NAMES = api("GET", "/catalog")
 NAMES = NAMES or {}
-with st.sidebar:
-    st.title("🏡 Тихий двор")
-    st.caption("Личный кабинет менеджера" if MANAGER else "Личный кабинет жильца")
-    pages = (
-        [
-            "Проверка агента",
-            "Инструменты агента",
-            "Обзор",
-            "Помощник",
-            "Обращения и работы",
-            "График бригад",
-            "Документы",
-            "Добавить документы",
-            "Согласование",
-            "Планы",
-        ]
-        if MANAGER
-        else ["Уведомления", "Мои обращения"]
-    )
-    if "navigate_to" in st.session_state:
-        st.session_state.page = st.session_state.pop("navigate_to")
-    if st.session_state.get("page") not in pages:
-        st.session_state.page = pages[0]
-    page = st.radio("Разделы", pages, key="page")
-    if st.button("Сменить пользователя", width="stretch"):
-        st.session_state.clear()
-        st.rerun()
-    health = api("GET", "/health") or {}
-    st.caption("🟢 Сервис готов" if health.get("ready") else "🟡 Подготавливается поиск документов")
+page = navigation(MANAGER_PAGES if MANAGER else RESIDENT_PAGES)
+health = api("GET", "/health") or {}
+if health and not health.get("ready"):
+    with st.sidebar:
+        st.caption("Подготавливается поиск документов")
 
 if page == "Проверка агента":
     scenario_workspace(api, NAMES, table, tool_result, watch, TOOLS, health.get("ready", False), go)
 
-elif page == "Инструменты агента":
-    st.title("Function tools агента")
-    render_tools()
+elif page == "Справка":
+    help_workspace(api, NAMES, tool_result, MANAGER)
 
 elif page == "Добавить документы":
-    document_workspace(api, NAMES, tool_result)
+    document_workspace(api, tool_result)
 
 elif page == "Обзор":
     data = api("GET", "/overview")
     if not data:
         st.stop()
-    st.title("Что требует внимания")
-    st.caption(f"Дата расчёта: {data['as_of']} · {data['house'][0]['address']}")
-    a, b, c = st.columns(3)
+    st.title("Управление домом")
+    st.caption(data["house"][0]["address"])
+    a, b = st.columns(2)
     a.metric("На согласовании", data["pending_drafts"])
-    b.metric("Незавершённые задачи", len(data["obligations"]))
-    c.metric(
-        "Подъезды с ростом потребления", sum(z["flag"] == "investigate" for z in data["consumption"]["zones"])
-    )
-    st.subheader("Задачи и сроки")
-    reminders(data["obligations"])
-    left, right = st.columns(2)
-    with left:
-        st.subheader("Общедомовое потребление")
-        readings = api("GET", "/records/reading") or []
-        if readings:
-            df = pd.DataFrame(readings)
-            df["Подъезд"] = df["zone_id"].map(lambda x: NAMES.get(x, x))
-            st.line_chart(df.pivot(index="period", columns="Подъезд", values="quantity"), height=230)
-        if st.button("Разобрать рост потребления"):
-            ask(
-                "Почему выросло общедомовое потребление во втором подъезде? Проверь осмотры и предложи следующий шаг."
-            )
-    with right:
-        st.subheader("Отключения и события дома")
-        for incident in data["incidents"]["incidents"]:
-            st.markdown("**" + incident["title"] + "**")
-            st.caption(NAMES.get(incident["zone_id"], "Весь дом"))
-            st.write(incident["evidence"])
-    st.subheader("С чем поможет ассистент")
-    if st.button("Сравнить подрядчиков"):
-        ask("Сравни предложения на замену крана с техническим заданием.")
+    b.metric("Открытые задачи", len(data["obligations"]))
+    if a.button("Открыть согласование"):
+        go("Согласование")
+    if b.button("Открыть обращения"):
+        go("Обращения и работы")
+    if st.button("Задать вопрос помощнику", type="primary"):
+        go("Проверка агента")
+    if data["obligations"]:
+        with st.expander("Задачи и сроки"):
+            reminders(data["obligations"])
+    upcoming = [event for event in data["incidents"]["incidents"] if event["category"] == "water"]
+    if upcoming:
+        st.subheader("Объявления по дому")
+        for incident in upcoming[:2]:
+            st.write("**" + incident["title"] + "**")
+            st.caption(incident["evidence"])
 
 elif page == "Помощник":
-    st.title("Помощник менеджера")
-    st.caption("Опишите задачу. Ассистент покажет проверенные данные, основания и следующий шаг.")
+    st.title("Помощник")
     sessions = api("GET", "/sessions") or []
     ids = [s["id"] for s in sessions]
     if st.session_state.get("session_id") not in ids:
         st.session_state.session_id = ids[0] if ids else None
-    a, b = st.columns([4, 1])
-    if ids:
-        titles = {s["id"]: readable(s["title"], NAMES) for s in sessions}
-        st.session_state.session_id = a.selectbox(
-            "Диалог", ids, index=ids.index(st.session_state.session_id), format_func=lambda x: titles[x]
-        )
-    if b.button("Новый диалог"):
-        result = api("POST", "/sessions", {"title": "Новый диалог"})
-        if result:
-            st.session_state.session_id = result["id"]
-            st.rerun()
+    with st.expander("Диалоги"):
+        if ids:
+            titles = {s["id"]: readable(s["title"], NAMES) for s in sessions}
+            st.session_state.session_id = st.selectbox(
+                "Диалог", ids, index=ids.index(st.session_state.session_id), format_func=lambda x: titles[x]
+            )
+        if st.button("Новый диалог"):
+            result = api("POST", "/sessions", {"title": "Новый диалог"})
+            if result:
+                st.session_state.session_id = result["id"]
+                st.rerun()
     history = (
         api("GET", f"/sessions/{st.session_state.session_id}/runs") if st.session_state.session_id else []
     )
@@ -524,27 +522,22 @@ elif page == "Помощник":
             st.rerun()
 
 elif page == "Документы":
-    st.title("Документы дома")
-    if st.button("Добавить документ в поиск"):
-        go("Добавить документы")
-    st.subheader("Найти по смыслу, работе или дате")
-    search_code()
+    st.title("Документы")
     submitted = search_form("semantic", work_choices(api), label="Найти документы")
     if submitted:
-        with st.spinner("Ищу в Qdrant…"):
+        with st.spinner("Ищу документы…"):
             result = api("POST", "/documents/search", submitted)
         if result:
             st.session_state.semantic_result = result
     docs = api("GET", "/documents") or []
     if result := st.session_state.get("semantic_result"):
-        tool_result({"tool": "search_documents", "result": result})
+        st.write(f"Найдено документов: {len(result['results'])}")
         seen = {hit["source_id"] for hit in result["results"]}
         if st.button("Показать все документы"):
             st.session_state.pop("semantic_result", None)
             st.rerun()
         docs = [d for d in docs if d["id"] in seen]
-    st.divider()
-    st.subheader("Перечень документов")
+    st.subheader("Перечень")
     phrase = st.text_input("Фильтр по названию", placeholder="Например: тариф, смета, протокол")
     for doc in docs:
         title = NAMES.get(doc["id"], doc["title"])
@@ -562,7 +555,6 @@ elif page == "Документы":
 
 elif page in {"Обращения и работы", "Мои обращения"}:
     st.title("Обращения жильцов" if MANAGER else "Мои обращения")
-    st.caption("Обращение → проверка → согласование менеджером → назначение бригады → выполнение")
     with st.expander("Отправить обращение", expanded=not MANAGER):
         with st.form("notice"):
             zone = st.selectbox(
@@ -579,63 +571,21 @@ elif page in {"Обращения и работы", "Мои обращения"}
                     st.success(
                         "Обращение принято. Его проверит ассистент, решение о работах примет менеджер."
                     )
-    if st.button("Обновить статусы"):
-        st.rerun()
-    for case in api("GET", "/cases") or []:
+    cases = api("GET", "/cases") or []
+    with st.container(horizontal=True, horizontal_alignment="left"):
+        if st.button("Обновить статусы"):
+            st.rerun()
+        show_closed = any(c["status"] == "completed" for c in cases) and st.checkbox("Показать завершённые")
+    visible_cases = [case for case in cases if show_closed or case["status"] != "completed"]
+    if not visible_cases:
+        st.caption("Открытых обращений пока нет.")
+    for case in visible_cases:
         with st.container(border=True):
             st.markdown("**" + case["text"] + "**")
-            st.caption(NAMES.get(case["zone_id"], "Весь дом"))
-            st.write(STATUS.get(case["status"], case["status"]))
-            stages = {
-                "checking": 1,
-                "needs_review": 1,
-                "awaiting_approval": 2,
-                "revision_required": 2,
-                "approved": 3,
-                "scheduled": 4,
-                "in_progress": 5,
-                "completed": 6,
-            }
-            st.progress(stages.get(case["status"], 0) / 6)
+            st.caption(
+                NAMES.get(case["zone_id"], "Весь дом") + " · " + STATUS.get(case["status"], case["status"])
+            )
             agent = case.get("agent") or {}
-            if (agent.get("status") == "failed" or case["status"] == "needs_review") and not case.get("work"):
-                if st.button("Повторить проверку обращения", key="retry-case-" + case["id"]):
-                    if api("POST", f"/cases/{case['id']}/retry"):
-                        st.rerun()
-            with st.expander("Граф и шаги проверки обращения"):
-                if st.button("Показать граф обращения", key="case-graph-" + case["id"]):
-                    events = api("GET", f"/cases/{case['id']}/trace")
-                    if events is not None:
-                        st.session_state.case_trace_view = {
-                            "case": case["id"],
-                            "run": case["run"],
-                            "events": events,
-                        }
-                trace = st.session_state.get("case_trace_view", {})
-                if trace.get("case") == case["id"] and trace.get("run") == case["run"]:
-                    st.mermaid_chart(
-                        execution_graph(trace["events"], "incidents"),
-                        alt="Шаги проверки обращения на схеме с ветвями",
-                    )
-                    st.caption(
-                        "Номера на ветках показывают порядок вызовов. Несколько номеров — повторный поиск или чтение."
-                    )
-                    for number, event in enumerate(
-                        [e for e in trace["events"] if e["type"] == "tool_result"], 1
-                    ):
-                        st.write(f"Шаг {number}")
-                        tool_result(event["data"])
-            if agent.get("answer"):
-                with st.expander("Ответ и основания проверки"):
-                    st.markdown(readable(agent["answer"], NAMES))
-            elif agent.get("error"):
-                st.warning(
-                    "Проверку ассистента не удалось завершить. Менеджер может рассмотреть обращение вручную."
-                )
-            elif case["resident"] == USER["id"] and st.button(
-                "Посмотреть проверку ассистента", key="case-trace-" + case["id"]
-            ):
-                watch(case["run"])
             work = case.get("work")
             if work:
                 st.write("Работа: " + readable(work["title"], NAMES))
@@ -644,7 +594,7 @@ elif page in {"Обращения и работы", "Мои обращения"}
                         f"{work.get('crew_name', NAMES.get(work['crew'], 'Назначенная бригада'))}: {value(work['starts_at'])} — {value(work['ends_at'])}"
                     )
                 else:
-                    st.info("Заявка одобрена. Менеджеру нужно уточнить работу и утвердить время выполнения.")
+                    st.caption("Время работы ещё не назначено.")
                 if work.get("completion_note"):
                     st.write("Результат: " + work["completion_note"])
             if MANAGER:
@@ -656,24 +606,41 @@ elif page in {"Обращения и работы", "Мои обращения"}
                     if api("POST", f"/cases/{case['id']}/prepare-ticket"):
                         go("Согласование")
                 if work and st.button("Открыть работу и назначение", key="case-work-" + case["id"]):
-                    go("График бригад")
+                    go("График бригад", focus_work=work["id"])
+            if agent:
+                with st.expander("Ответ и ход проверки"):
+                    if agent.get("answer"):
+                        st.markdown(readable(agent["answer"], NAMES))
+                    elif agent.get("error"):
+                        st.caption("Проверка не завершена. Менеджер может рассмотреть обращение вручную.")
+                    elif case["resident"] == USER["id"] and st.button(
+                        "Посмотреть ход выполнения", key="case-trace-" + case["id"]
+                    ):
+                        watch(case["run"])
+                    if not work and (agent.get("status") == "failed" or case["status"] == "needs_review"):
+                        if st.button("Повторить проверку обращения", key="retry-case-" + case["id"]):
+                            if api("POST", f"/cases/{case['id']}/retry"):
+                                st.rerun()
+                    if st.button("Показать граф", key="case-graph-" + case["id"]):
+                        events = api("GET", f"/cases/{case['id']}/trace")
+                        if events is not None:
+                            st.session_state.case_trace_view = {
+                                "case": case["id"],
+                                "run": case["run"],
+                                "events": events,
+                            }
+                    trace = st.session_state.get("case_trace_view", {})
+                    if trace.get("case") == case["id"] and trace.get("run") == case["run"]:
+                        trace_view(trace["events"], "incidents", tool_result, TOOLS, case["id"])
 
 elif page == "График бригад":
-    st.title("Смены и работы бригад")
+    st.title("График бригад")
     if message := st.session_state.pop("work_feedback", None):
         st.success(message)
     data = api("GET", "/calendar") or {}
-    st.info(
-        "1. Укажите параметры работы → 2. Запросите график у агента → 3. Утвердите выбранные работы → 4. Отметьте начало и результат."
-    )
-    if st.button("Подобрать график всех готовых работ", type="primary"):
+    if data.get("jobs") and st.button("Подобрать график работ", type="primary"):
         plan_work()
-    if st.button("Открыть графики на согласовании"):
-        go("Согласование")
     with st.expander("Добавить бригаду и её смены"):
-        st.caption(
-            "Если нужной специализации нет, добавьте ресурс со сменами. Он станет доступен при согласовании заявки и расчёте графика."
-        )
         origin = datetime.fromisoformat(
             data.get("planning_origin", (date.today() + timedelta(days=1)).isoformat() + "T08:00:00+03:00")
         )
@@ -707,9 +674,6 @@ elif page == "График бригад":
                         "Бригада и смены сохранены. Теперь можно выбрать её специализацию для работы."
                     )
                     st.rerun()
-    st.caption(
-        "Серые полосы — смены, тёмные — занятость и перерывы, зелёные — утверждённые работы. Время московское."
-    )
     crews = {c["id"]: c["name"] for c in data.get("crews", [])}
 
     def bars(rows, kind):
@@ -748,37 +712,36 @@ elif page == "График бригад":
     ]:
         if rows:
             layers.append(layer(bars(rows, kind), color, size))
-    if layers:
-        chart = layers[0]
-        for another in layers[1:]:
-            chart = chart + another
-        st.altair_chart(chart.properties(height=max(220, 70 * len(crews))), width="stretch")
-    a, b, c = st.tabs(["Смены и доступность", "Назначенные работы", "Ожидают назначения"])
-    with a:
-        table(data.get("shifts", []), ["name", "skill", "starts_at", "ends_at"])
-        if data.get("unavailable"):
-            st.write("Занятость и перерывы")
-            table(data["unavailable"], ["name", "starts_at", "ends_at"])
-    with b:
-        table(
-            data.get("assignments", []),
-            ["title", "crew", "starts_at", "ends_at", "status", "completion_note"],
-        )
-    with c:
-        table(data.get("jobs", []), ["title", "skill", "duration"])
-        if st.button("Подобрать график с ассистентом", type="primary"):
-            plan_work()
-    st.subheader("Работы и их исполнение")
+    with st.expander("Календарь, смены и очередь"):
+        if layers:
+            chart = layers[0]
+            for another in layers[1:]:
+                chart = chart + another
+            st.altair_chart(chart.properties(height=max(220, 70 * len(crews))), width="stretch")
+        a, b, c = st.tabs(["Смены", "Назначения", "Очередь"])
+        with a:
+            table(data.get("shifts", []), ["name", "skill", "starts_at", "ends_at"])
+            if data.get("unavailable"):
+                st.write("Занятость и перерывы")
+                table(data["unavailable"], ["name", "starts_at", "ends_at"])
+        with b:
+            table(data.get("assignments", []), ["title", "crew", "starts_at", "ends_at", "status"])
+        with c:
+            table(data.get("jobs", []), ["title", "skill", "duration"])
+    st.subheader("Работы")
     works = api("GET", "/work-orders") or []
     focus = st.session_state.get("focus_work")
-    for work in sorted(works, key=lambda w: w["id"] != focus):
-        with st.container(border=True):
-            st.markdown("**" + readable(work["title"], NAMES) + "**")
-            st.write(
-                "Готова к подбору бригады и времени"
-                if work["status"] == "approved"
-                else STATUS.get(work["status"], work["status"])
-            )
+    show_completed = any(w["status"] == "completed" for w in works) and st.checkbox("Показать выполненные")
+    visible_works = [w for w in works if show_completed or w["status"] != "completed" or w["id"] == focus]
+    if not visible_works:
+        st.caption("Активных работ пока нет.")
+    for work in sorted(visible_works, key=lambda w: w["id"] != focus):
+        state = (
+            "Готова к планированию"
+            if work["status"] == "approved"
+            else STATUS.get(work["status"], work["status"])
+        )
+        with st.expander(readable(work["title"], NAMES) + " · " + state, expanded=work["id"] == focus):
             if work["status"] in {"needs_details", "approved"}:
                 with st.form("spec-" + work["id"]):
                     skills = sorted({c["skill"] for c in data.get("crews", [])})
@@ -806,11 +769,12 @@ elif page == "График бригад":
                             f"/work-orders/{work['id']}/details",
                             {"skill": skill, "duration": duration, "zone_id": zone},
                         ):
-                            st.session_state.work_feedback = "Параметры сохранены. Работа готова к планированию. Следующий шаг — «Подобрать время для этой работы», затем согласование графика."
+                            st.session_state.work_feedback = (
+                                "Параметры сохранены. Теперь можно подобрать время."
+                            )
                             st.session_state.focus_work = work["id"]
                             st.rerun()
                 if work["status"] == "approved":
-                    st.caption("Бригада ещё не назначена: требуется расчёт и утверждение графика.")
                     if st.button("Подобрать время для этой работы", key="plan-work-" + work["id"]):
                         plan_work(work)
             elif work["status"] == "scheduled":
@@ -832,27 +796,26 @@ elif page == "График бригад":
                 st.write(work["completion_note"])
 
 elif page == "Согласование":
-    st.title("Документы на согласовании")
+    st.title("Согласование")
     if feedback := st.session_state.pop("decision_feedback", None):
         st.success(feedback)
     if next_step := st.session_state.get("decision_next"):
         if st.button("Следующий шаг: " + next_step["page"], key="decision-next"):
             st.session_state.pop("decision_next", None)
             go(next_step["page"], focus_work=next_step.get("work_id"))
-    st.caption(
-        "Проверьте основания и расчёт. После отклонения задача останется в напоминаниях со сроком доработки."
-    )
-    history = st.toggle("Показать ранее рассмотренные документы", value=False)
+    history = st.checkbox("Показать рассмотренные документы")
     drafts = api("GET", "/drafts") or []
     visible = [d for d in drafts if history or d["status"] in {"pending", "partial"}]
     visible.sort(key=lambda d: d["id"] != st.session_state.get("focus_draft"))
     available_skills = sorted({c["skill"] for c in (api("GET", "/calendar") or {}).get("crews", [])})
     if not visible:
-        st.info("Нет документов, ожидающих решения. Незавершённые задачи остаются на обзоре.")
+        st.caption("Нет документов, ожидающих решения.")
     for d in visible:
         p = d["payload"]
-        with st.container(border=True):
-            st.subheader(readable(p["title"], NAMES))
+        with st.expander(
+            readable(p["title"], NAMES),
+            expanded=len(visible) == 1 or d["id"] == st.session_state.get("focus_draft"),
+        ):
             st.caption(KINDS[d["kind"]] + " · " + STATUS.get(d["status"], d["status"]))
             if p.get("evidence_status") == "unverified_report":
                 st.warning(
@@ -907,11 +870,7 @@ elif page == "Согласование":
                             key="items-" + d["id"],
                             help="Ничего не выбрано заранее. Решение относится только к указанным пунктам.",
                         )
-                        st.caption(
-                            f"Уже одобрено: {len(p.get('approved_items', []))}. Возвращено: {len(p.get('rejected_items', []))}. Остальные пункты требуют отдельного решения."
-                        )
                     if d["kind"] == "ticket":
-                        st.write("Параметры для подбора бригады")
                         skill = st.selectbox(
                             "Специализация",
                             available_skills,
@@ -929,11 +888,9 @@ elif page == "Согласование":
                             format_func=lambda x: STATUS.get(x, NAMES.get(x, x)),
                         )
                         spec = {"skill": skill, "duration": hours, "zone_id": zone}
-                        st.caption(
-                            "Если подходящей бригады нет, можно утвердить заявку без специализации и добавить бригаду со сменами в разделе «График бригад»."
-                        )
-                    reason = st.text_input("Комментарий к решению / что исправить")
-                    due = st.date_input("Срок доработки при отклонении", date.today() + timedelta(days=7))
+                    with st.expander("Комментарий и срок доработки"):
+                        reason = st.text_input("Комментарий к решению")
+                        due = st.date_input("Срок доработки", date.today() + timedelta(days=7))
                     a, b = st.columns(2)
                     yes = a.form_submit_button(
                         "Утвердить выбранные пункты" if plan_rows else "Утвердить",
