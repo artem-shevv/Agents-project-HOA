@@ -15,6 +15,7 @@ from google.adk.tools import FunctionTool
 from google.genai import types
 from openai import APIConnectionError, APIStatusError, APITimeoutError
 
+from hoa.config import MODEL, PROVIDER
 from hoa.documents import uploaded_sources
 from hoa.domain import Domain
 from hoa.model import PolzaLlm
@@ -42,6 +43,23 @@ def failure_message(exc):
             return "Polza отклонила авторизацию. Проверьте ключ и его права в локальных настройках."
         if exc.status_code == 402:
             return "Polza сообщила о недостатке средств. Проверьте баланс аккаунта."
+        if exc.status_code == 400:
+            message = (
+                f"Polza отклонила запрос к {MODEL} через {PROVIDER} (HTTP 400). "
+                "Если ошибка повторяется, обратитесь в поддержку Polza."
+            )
+            # The SDK may expose the error object itself or its enclosing JSON body.
+            body = exc.body if isinstance(exc.body, dict) else {}
+            nested = body.get("error")
+            for candidate in (
+                nested.get("trace_id") if isinstance(nested, dict) else None,
+                body.get("trace_id"),
+            ):
+                if isinstance(candidate, str) and re.fullmatch(
+                    r"[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}", candidate, flags=re.IGNORECASE
+                ):
+                    return f"{message} Идентификатор Polza: {candidate}."
+            return message
         return f"Polza вернула HTTP {exc.status_code}. Выполненные проверки сохранены; запрос можно повторить вручную."
     if type(exc).__name__ == "LlmCallsLimitExceededError":
         return "Достигнут лимит шагов агента. Откройте результаты инструментов и уточните оставшуюся часть задачи."

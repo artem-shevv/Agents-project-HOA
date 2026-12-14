@@ -4,7 +4,7 @@ import httpx
 import pytest
 from google.adk.models.llm_request import LlmRequest
 from google.genai import types
-from openai import APIConnectionError
+from openai import APIConnectionError, BadRequestError
 
 from hoa.model import PolzaLlm
 
@@ -141,6 +141,26 @@ def test_network_error_is_not_reported_as_balance_problem():
     error = APIConnectionError(request=httpx.Request("POST", "https://polza.ai/api/v1/chat/completions"))
     message = failure_message(error)
     assert "соединение" in message.lower() and "баланс" not in message.lower()
+
+
+@pytest.mark.parametrize("nested", [False, True])
+def test_polza_bad_request_reports_trace_without_exposing_upstream_body(nested):
+    from hoa.agent import failure_message
+
+    trace = "01d2a771-e639-41c9-aef1-ab14e6fe6796"
+    payload = {"trace_id": trace, "message": "untrusted upstream text"}
+    error = BadRequestError(
+        "test",
+        response=httpx.Response(
+            400, request=httpx.Request("POST", "https://polza.ai/api/v1/chat/completions")
+        ),
+        body={"error": payload} if nested else payload,
+    )
+    message = failure_message(error)
+    assert "HTTP 400" in message and "streamlake/fp8" in message and trace in message
+    assert "untrusted upstream text" not in message
+    payload["trace_id"] = "not-a-trace"
+    assert "not-a-trace" not in failure_message(error)
 
 
 @pytest.mark.parametrize("cause_type,expected_calls", [(httpx.ConnectTimeout, 2), (httpx.ReadError, 1)])
