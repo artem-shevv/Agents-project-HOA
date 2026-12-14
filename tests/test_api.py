@@ -87,6 +87,46 @@ def test_crew_resources_and_run_outcomes_are_role_and_house_scoped(client):
     assert len(store.all("SELECT * FROM crew_resources")) == 1
 
 
+def test_removed_scenarios_cannot_be_requested_through_manager_api(client):
+    http, store = client
+    manager = auth(http)
+    session = http.post("/sessions", headers=manager, json={"title": "Проверка"}).json()["id"]
+    for scenario in ("tariffs", "budget", "decisions"):
+        response = http.post(
+            "/runs",
+            headers=manager,
+            json={
+                "session_id": session,
+                "scenario": scenario,
+                "text": "Выполни сценарий",
+                "nonce": uid(),
+            },
+        )
+        assert response.status_code == 422
+    legacy = store.draft("H1", "manager", "legacy", "budget", {"title": "Бюджет", "body": "Архив"})
+    assert not http.get("/drafts", headers=manager).json()
+    assert (
+        http.post(f"/drafts/{legacy['id']}/decision", headers=manager, json={"approve": True}).status_code
+        == 404
+    )
+    assert any(d["id"] == "D-ACT-OLD" for d in http.get("/documents", headers=manager).json())
+    assert http.get("/ledger", headers=manager).json()
+
+
+def test_cp_sat_preview_uses_real_solver_without_saving_actions(client):
+    http, store = client
+    manager = auth(http)
+    path = "/planning/preview"
+    assert http.post(path, headers=auth(http, "resident"), json={}).status_code == 403
+    valid = http.post(path, headers=manager, json={"example": True, "job_ids": ["J2"]}).json()
+    slots = {r["job"]: (r["start"], r["end"]) for r in valid["schedule"]}
+    assert set(slots) == {"J1", "J2"} and slots["J1"][1] <= slots["J2"][0]
+    invalid = http.post(path, headers=manager, json={"example": True, "deadline_slot": 1}).json()
+    assert invalid["status"] == "INFEASIBLE" and not invalid["schedule"]
+    for table in ["drafts", "assignments", "runs"]:
+        assert not store.all("SELECT * FROM " + table)
+
+
 def test_login_and_role_boundary(client):
     http, _ = client
     assert http.get("/overview").status_code == 401

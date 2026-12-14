@@ -12,6 +12,7 @@ from hoa.lifecycle import PATHS
 from hoa.presentation import STATUS, readable
 from hoa.scenario_graphs import GRAPHS, execution_graph
 from hoa.scenarios import COMMON, QUICK_QUESTIONS, SCENARIOS, SHORT_ROUTES, assessment
+from hoa.technical_ui import planning_demo
 from hoa.toolbox import render_tools
 
 
@@ -76,22 +77,6 @@ def render(api, names, table, tool_result, watch, tool_names, ready, navigate):
             )
         with st.expander("Осмотры и события"):
             table(data["incident"], ["title", "zone_id", "date", "status", "evidence"])
-    elif scenario == "tariffs":
-        table(
-            data["regulation"],
-            [
-                "title",
-                "status",
-                "scope",
-                "source_registry",
-                "effective_from",
-                "effective_to",
-                "kopecks_per_unit",
-            ],
-        )
-        st.caption(
-            "Это входные записи. Их применимость и достоверность агент проверит инструментом, а не по одному заголовку."
-        )
     elif scenario == "incidents":
         table(data["incident"], ["title", "zone_id", "date", "status", "evidence"])
         st.caption(
@@ -161,27 +146,7 @@ def render(api, names, table, tool_result, watch, tool_names, ready, navigate):
             st.info(
                 "Все готовые работы назначены. Для нового графика одобрите заявку и укажите специальность и длительность; пустой график — корректный результат проверки."
             )
-    elif scenario == "budget":
-        rows = data["budget"]
-        table(rows, ["title", "cost_rub", "mandatory", "priority"])
-        if rows:
-            st.bar_chart(
-                pd.DataFrame([{"Статья": r["title"], "Сумма, ₽": r["cost_rub"]} for r in rows]).set_index(
-                    "Статья"
-                ),
-                horizontal=True,
-            )
-        st.caption(
-            "Измените лимит в запросе: 155000 ₽ — обычный расчёт, 10000 ₽ — проверка дефицита обязательных расходов."
-        )
-    elif scenario == "decisions":
-        st.caption(
-            "Это статусы из исходного протокола, а не результат агента. Их ещё нужно сверить с актами."
-        )
-        table(data["decision"], ["title", "due", "task_status", "completion_doc"])
-        st.caption(
-            "В таблице заявленный статус. Агент должен отдельно проверить наличие и статус подтверждающего акта."
-        )
+        planning_demo(api, names, tool_result)
     else:
         documents = api("GET", "/documents") or []
         table(documents, ["title", "status"])

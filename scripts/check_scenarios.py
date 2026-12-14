@@ -1,4 +1,4 @@
-"""Opt-in paid checks of the real eight evaluation workspaces; never approves drafts."""
+"""Opt-in paid checks of the active evaluation workspaces; never approves drafts."""
 
 import argparse
 import json
@@ -12,12 +12,9 @@ from hoa.scenarios import SCENARIOS
 
 REQUIRED = {
     "consumption": {"analyze_consumption", "find_incidents"},
-    "tariffs": {"check_tariffs"},
     "incidents": {"find_incidents", "prepare_action"},
     "quotes": {"compare_contractor_quotes"},
     "schedule": {"plan_maintenance"},
-    "budget": {"calculate_budget", "prepare_action"},
-    "decisions": {"check_meeting_decisions", "read_document"},
     "documents": {"get_house_context", "search_documents", "read_document"},
 }
 

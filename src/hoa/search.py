@@ -6,6 +6,8 @@ import hashlib
 import json
 import threading
 import uuid
+from collections import defaultdict
+from datetime import date
 
 from fastembed import TextEmbedding
 from qdrant_client import QdrantClient, models
@@ -13,7 +15,7 @@ from qdrant_client import QdrantClient, models
 from hoa.config import EMBEDDING_MODEL, Settings
 from hoa.store import Store
 
-EMBEDDING_VERSION = 2
+EMBEDDING_VERSION = 3
 MIN_SCORE = 0.45
 
 
@@ -25,6 +27,47 @@ def embedding_text(doc: dict, part: str) -> str:
 
 def chunks(text: str, size=900) -> list[str]:
     return [text[i : i + size] for i in range(0, len(text), size - 120)]
+
+
+def document_payload(doc: dict, chunk: int, records: list[dict]) -> dict:
+    dates = {row["date"] for row in records if row.get("date")}
+    document_date = doc.get("document_date") or (next(iter(dates)) if len(dates) == 1 else None)
+    work_ids = {row["id"] for row in records if row["kind"] == "job"}
+    if doc.get("work_id"):
+        work_ids.add(doc["work_id"])
+    return {
+        "house": doc["house_id"],
+        "doc": doc["id"],
+        "chunk": chunk,
+        "embedding_version": EMBEDDING_VERSION,
+        "work_ids": sorted(work_ids),
+        **({"document_date": f"{document_date}T00:00:00Z"} if document_date else {}),
+    }
+
+
+def qdrant_filter(house, available, work_id=None, date_from=None, date_to=None):
+    start = date.fromisoformat(date_from) if date_from else None
+    end = date.fromisoformat(date_to) if date_to else None
+    if start and end and start > end:
+        raise ValueError("Начало периода не может быть позже окончания")
+    conditions = [
+        models.FieldCondition(key="house", match=models.MatchValue(value=house)),
+        models.FieldCondition(key="doc", match=models.MatchAny(any=available)),
+        models.FieldCondition(key="embedding_version", match=models.MatchValue(value=EMBEDDING_VERSION)),
+    ]
+    if work_id:
+        conditions.append(models.FieldCondition(key="work_ids", match=models.MatchValue(value=work_id)))
+    if start or end:
+        conditions.append(
+            models.FieldCondition(
+                key="document_date",
+                range=models.DatetimeRange(
+                    gte=f"{start}T00:00:00Z" if start else None,
+                    lte=f"{end}T00:00:00Z" if end else None,
+                ),
+            )
+        )
+    return models.Filter(must=conditions)
 
 
 class Search:
@@ -64,22 +107,11 @@ class Search:
             ]
         )
         if self.client.count(self.collection, count_filter=seed_filter, exact=True).count != expected:
-            fragments = [(d, i, t) for d in docs for i, t in enumerate(chunks(d["text"]))]
-            vectors = self.encoder.embed([embedding_text(d, t) for d, _, t in fragments], batch_size=16)
-            points = [
-                models.PointStruct(
-                    id=str(uuid.uuid5(uuid.NAMESPACE_URL, f"{fingerprint}:{d['id']}:{i}")),
-                    vector=v.tolist(),
-                    payload={
-                        "house": d["house_id"],
-                        "doc": d["id"],
-                        "chunk": i,
-                        "embedding_version": EMBEDDING_VERSION,
-                    },
-                )
-                for (d, i, _), v in zip(fragments, vectors)
-            ]
-            self.client.upsert(self.collection, points=points, wait=True)
+            records = defaultdict(list)
+            for row in self.store.all("SELECT payload FROM records"):
+                record = json.loads(row["payload"])
+                records[record["house_id"], record.get("source_id")].append(record)
+            self._upsert(docs, fingerprint, records)
         from hoa.documents import Documents
 
         documents = Documents(self.store, self.settings)
@@ -107,75 +139,90 @@ class Search:
         if not self.encoder or not self.collection:
             raise ValueError("Семантический индекс ещё не готов")
         with self.lock:
-            parts = chunks(doc["text"])
-            vectors = self.encoder.embed([embedding_text(doc, p) for p in parts], batch_size=16)
-            points = [
-                models.PointStruct(
-                    id=str(uuid.uuid5(uuid.NAMESPACE_URL, f"{self.collection}:{doc['id']}:{i}")),
-                    vector=v.tolist(),
-                    payload={
-                        "house": doc["house_id"],
-                        "doc": doc["id"],
-                        "chunk": i,
-                        "embedding_version": EMBEDDING_VERSION,
-                    },
-                )
-                for i, v in enumerate(vectors)
-            ]
+            self._upsert([doc], self.collection, {})
+
+    def _upsert(self, docs, namespace, records):
+        fragments = [(d, i, part) for d in docs for i, part in enumerate(chunks(d["text"]))]
+        vectors = self.encoder.embed([embedding_text(d, part) for d, _, part in fragments], batch_size=16)
+        points = [
+            models.PointStruct(
+                id=str(uuid.uuid5(uuid.NAMESPACE_URL, f"{namespace}:{doc['id']}:{i}")),
+                vector=vector.tolist(),
+                payload=document_payload(doc, i, records.get((doc["house_id"], doc["id"]), [])),
+            )
+            for (doc, i, _), vector in zip(fragments, vectors, strict=True)
+        ]
+        if points:
             self.client.upsert(self.collection, points=points, wait=True)
 
-    def query(self, house: str, query: str, limit=5, allowed_sources: list[str] | None = None) -> dict:
+    def retrieve(self, phrase, filter_, limit):
+        if not phrase:
+            points, _ = self.client.scroll(self.collection, scroll_filter=filter_, limit=limit)
+            return points
+        vector = next(self.encoder.query_embed(phrase)).tolist()
+        return self.client.query_points(
+            self.collection,
+            query=vector,
+            limit=limit,
+            query_filter=filter_,
+            score_threshold=MIN_SCORE,
+        ).points
+
+    def query(
+        self,
+        house: str,
+        query: str,
+        limit=5,
+        allowed_sources: list[str] | None = None,
+        work_id: str | None = None,
+        date_from: str | None = None,
+        date_to: str | None = None,
+    ) -> dict:
         if not self.encoder or not self.collection:
             raise ValueError("Семантический индекс ещё не готов")
-        available = []
+        query = query.strip()
+        if query and not 2 <= len(query) <= 400:
+            raise ValueError("Поисковая фраза должна содержать 2–400 символов")
+        if not query and not (work_id or date_from or date_to):
+            raise ValueError("Введите фразу или задайте фильтр работы или даты")
+        available = {}
         for row in self.store.all("SELECT id,payload FROM documents WHERE house=?", (house,)):
             doc = json.loads(row["payload"])
             if doc.get("origin") != "upload" or doc.get("index_status") == "ready":
                 if allowed_sources is None or row["id"] in allowed_sources:
-                    available.append(row["id"])
+                    available[row["id"]] = doc
+        filter_ = qdrant_filter(house, list(available), work_id, date_from, date_to)
         if not available:
             return {
                 "results": [],
                 "status": "no_matches",
                 "message": "В этой области пока нет доступных документов",
             }
-        conditions = [models.FieldCondition(key="house", match=models.MatchValue(value=house))]
-        conditions.append(models.FieldCondition(key="doc", match=models.MatchAny(any=available)))
-        conditions.append(
-            models.FieldCondition(key="embedding_version", match=models.MatchValue(value=EMBEDDING_VERSION))
-        )
         with self.lock:
-            vector = next(self.encoder.query_embed(query)).tolist()
-            result = self.client.query_points(
-                self.collection,
-                query=vector,
-                limit=max(1, min(limit, 8)),
-                query_filter=models.Filter(must=conditions),
-                score_threshold=MIN_SCORE,
-            )
+            points = self.retrieve(query, filter_, max(1, min(limit, 8)))
         found = []
-        for hit in result.points:
+        seen = set()
+        for hit in points:
             payload = hit.payload or {}
-            if allowed_sources is not None and payload.get("doc") not in allowed_sources:
+            source_id = payload.get("doc")
+            # Only the authorized SQLite snapshot can supply the original text.
+            if source_id not in available or source_id in seen:
                 continue
-            # Qdrant payload is an index, never the authorization authority.
-            row = self.store.one(
-                "SELECT payload FROM documents WHERE id=? AND house=?", (payload.get("doc"), house)
-            )
-            if not row:
-                continue
-            doc = json.loads(row["payload"])
+            doc = available[source_id]
             parts = chunks(doc["text"])
             i = payload.get("chunk")
             if not isinstance(i, int) or not 0 <= i < len(parts):
                 continue
+            seen.add(source_id)
             found.append(
                 {
                     "source_id": doc["id"],
                     "title": doc["title"],
                     "status": doc["status"],
                     "text": parts[i],
-                    "score": round(hit.score, 4),
+                    "score": round(hit.score, 4) if query else None,
+                    "document_date": (payload.get("document_date") or "")[:10] or None,
+                    "work_ids": payload.get("work_ids", []),
                     "origin": doc.get("origin", "dataset"),
                     "verification": "Загружен пользователем; подлинность не подтверждена"
                     if doc.get("origin") == "upload"
@@ -188,6 +235,13 @@ class Search:
             "message": "Найдены кандидаты; проверьте соответствие вопросу"
             if found
             else "По этой формулировке подходящих фрагментов не найдено. Это не доказывает отсутствие документа: попробуйте другую формулировку или уточните область поиска.",
-            "min_score": MIN_SCORE,
+            "min_score": MIN_SCORE if query else None,
+            "search": {
+                "mode": "vector_and_filters" if query else "filters_only",
+                "work_id": work_id,
+                "date_from": date_from,
+                "date_to": date_to,
+                "indexed_text": "title + text fragment",
+            },
             "note": "Сходство заголовка и текста с вопросом не подтверждает достоверность документа и не гарантирует, что в нём есть ответ. Прочитайте источник.",
         }

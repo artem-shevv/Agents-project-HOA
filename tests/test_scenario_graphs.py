@@ -10,7 +10,7 @@ def test_every_workspace_has_questions_and_a_graph_with_choices():
 
 
 def test_tool_catalog_links_to_actual_functions():
-    assert len(TOOL_INFO) == 11
+    assert len(TOOL_INFO) == 8
     for name in TOOL_INFO:
         info = source_info(name)
         assert f"async def {name}(" in info["code"]

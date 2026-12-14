@@ -12,6 +12,7 @@ import uuid
 from contextlib import contextmanager
 from pathlib import Path
 
+from hoa.async_sqlite import AsyncSQLite
 from hoa.config import env
 
 
@@ -36,6 +37,7 @@ def verify_password(password: str, expected: str) -> bool:
 class Store:
     def __init__(self, path: Path):
         self.path = path
+        self.async_db = AsyncSQLite(path)
         path.parent.mkdir(parents=True, exist_ok=True)
 
     @contextmanager
@@ -137,6 +139,11 @@ class Store:
                 (run, type, dump(data), time.time()),
             )
 
+    async def record_event(self, run: str, type: str, data: dict):
+        await self.async_db.write(
+            "INSERT INTO events(run,type,data,created) VALUES(?,?,?,?)", (run, type, dump(data), time.time())
+        )
+
     def enqueue(self, owner: str, session: str, prompt: str, nonce: str, mode="chat", scenario="all") -> str:
         with self.connection() as db:
             db.execute("BEGIN IMMEDIATE")
@@ -176,6 +183,11 @@ class Store:
     def finish(self, run: str, answer: str, status="done", error=None):
         with self.connection() as db:
             db.execute("UPDATE runs SET status=?,answer=?,error=? WHERE id=?", (status, answer, error, run))
+
+    async def finish_run(self, run: str, answer: str, status="done", error=None):
+        await self.async_db.write(
+            "UPDATE runs SET status=?,answer=?,error=? WHERE id=?", (status, answer, error, run)
+        )
 
     def draft(self, house: str, owner: str, run: str, kind: str, payload: dict) -> dict:
         with self.connection() as db:

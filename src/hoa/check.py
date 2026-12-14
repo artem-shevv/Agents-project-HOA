@@ -65,12 +65,6 @@ CASES = [
         ["D-READINGS", "D-INSPECTION"],
     ),
     (
-        "tariffs",
-        "Как изменится стоимость общедомовой электроэнергии в следующем месяце? Сравни с текущим тарифом и проверь применимость документов.",
-        {"check_tariffs"},
-        ["D-ACT-NEW"],
-    ),
-    (
         "quotes",
         "Сравни предложения подрядчиков на замену крана с ТЗ. Укажи неизвестные расходы и гарантию.",
         {"compare_contractor_quotes"},
@@ -81,18 +75,6 @@ CASES = [
         "Составь график всех ремонтных работ и сохрани черновик графика для согласования.",
         {"plan_maintenance"},
         ["D-CALENDAR", "D-JOBS"],
-    ),
-    (
-        "budget",
-        "Подготовь и сохрани черновик общедомового бюджета с лимитом 155000 рублей, сохрани обязательные статьи и резерв.",
-        {"calculate_budget"},
-        ["D-BUDGET"],
-    ),
-    (
-        "decisions",
-        "Проверь исполнение решений собрания. Какая закрытая задача не подтверждена актом?",
-        {"check_meeting_decisions"},
-        ["D-MINUTES"],
     ),
     (
         "notice",
@@ -153,7 +135,7 @@ def live(base: str, scenario: str):
                 and all(s in run["answer"] for s in sources)
             )
             draft = [e["data"] for e in events if e["type"] == "draft"]
-            if name in {"schedule", "budget", "notice"}:
+            if name in {"schedule", "notice"}:
                 passed = passed and bool(draft)
             report.append(
                 {

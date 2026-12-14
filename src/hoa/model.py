@@ -207,7 +207,7 @@ class PolzaLlm(BaseLlm):
                 }
             )
             await self._observer("status", {"message": "Завершаю ответ по собранным данным"})
-        result = await self.complete(messages, tools, max_tokens=3600)
+        result = await self.complete(messages, tools, max_tokens=llm_request.config.max_output_tokens or 3600)
         message = result.choices[0].message
         parts = []
         if message.content:

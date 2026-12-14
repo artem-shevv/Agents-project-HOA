@@ -3,6 +3,32 @@
 import streamlit as st
 
 from hoa.scenarios import SCENARIOS
+from hoa.technical_ui import search_code
+
+
+def work_choices(api):
+    result = {row["id"]: row["title"] for row in api("GET", "/records/job") or []}
+    result.update({row["job_id"]: row["title"] for row in api("GET", "/work-orders") or []})
+    return result
+
+
+def search_form(key, works, *, label, initial="", scenario=None):
+    with st.form(key):
+        phrase = st.text_input("Фраза для поиска по смыслу", initial, max_chars=400)
+        work_id = st.selectbox(
+            "Связь с работой", [None, *works], format_func=lambda key: works.get(key, "Любая")
+        )
+        start, end = st.columns(2)
+        date_from = start.date_input("Дата документа от", value=None, format="DD.MM.YYYY")
+        date_to = end.date_input("Дата документа до", value=None, format="DD.MM.YYYY")
+        if st.form_submit_button(label, type="primary"):
+            return {
+                "text": phrase,
+                "scenario": scenario,
+                "work_id": work_id,
+                "date_from": date_from.isoformat() if date_from else None,
+                "date_to": date_to.isoformat() if date_to else None,
+            }
 
 
 def render(api, names, tool_result):
@@ -16,21 +42,26 @@ def render(api, names, tool_result):
         index=list(SCENARIOS).index("incidents"),
         format_func=lambda x: SCENARIOS[x]["title"],
     )
-    with st.form("probe-document-search"):
-        query = st.text_input(
-            "Что найти до и после добавления?", "упали от ветра мусорные баки", max_chars=400
-        )
-        probe = st.form_submit_button("Проверить поиск")
+    works = work_choices(api)
+    search_code()
+    probe = search_form(
+        "probe-document-search",
+        works,
+        label="Проверить поиск",
+        initial="упали от ветра мусорные баки",
+        scenario=area,
+    )
     if probe:
-        result = api("POST", "/documents/search", {"text": query, "scenario": area})
+        result = api("POST", "/documents/search", probe)
         if result:
             st.session_state.document_probe = {
-                "query": query,
-                "scenario": area,
+                "request": probe,
                 "before": result,
                 "after": None,
             }
     probe_state = st.session_state.get("document_probe")
+    if probe_state and "request" not in probe_state:
+        probe_state = None
     if probe_state:
         if probe_state.get("after"):
             left, right = st.columns(2)
@@ -49,6 +80,12 @@ def render(api, names, tool_result):
         )
         file = st.file_uploader("Файл до 5 МБ: TXT, MD, DOCX, XLSX", type=["txt", "md", "docx", "xlsx"])
         text = st.text_area("Или вставьте текст документа", max_chars=100000, height=130)
+        document_date = st.date_input("Дата документа (если известна)", value=None, format="DD.MM.YYYY")
+        work_id = st.selectbox(
+            "Связанная работа (если есть)",
+            [None, *works],
+            format_func=lambda key: works.get(key, "Не указана"),
+        )
         resident_visible = st.checkbox(
             "Разрешить агенту жильцов использовать этот документ",
             value=False,
@@ -71,6 +108,10 @@ def render(api, names, tool_result):
                 "resident_visible": str(bool(resident_visible and area == "incidents")).lower(),
                 "text": text if not file else "",
             }
+            if document_date:
+                data["document_date"] = document_date.isoformat()
+            if work_id:
+                data["work_id"] = work_id
             files = (
                 {"file": (file.name, file.getvalue(), file.type or "application/octet-stream")}
                 if file
@@ -88,7 +129,7 @@ def render(api, names, tool_result):
                         after = api(
                             "POST",
                             "/documents/search",
-                            {"text": probe_state["query"], "scenario": probe_state["scenario"]},
+                            probe_state["request"],
                         )
                         if after:
                             probe_state["after"] = after
@@ -108,6 +149,10 @@ def render(api, names, tool_result):
                 else "Доступен только правлению"
             )
             st.text(doc["text"])
+            if doc.get("document_date") or doc.get("work_id"):
+                st.caption(
+                    f"Дата: {doc.get('document_date') or 'не указана'} · Работа: {works.get(doc.get('work_id'), 'не указана')}"
+                )
             if doc.get("index_status") != "ready" and st.button(
                 "Повторить индексацию", key="reindex-" + doc["id"]
             ):
@@ -122,7 +167,7 @@ def render(api, names, tool_result):
                         after = api(
                             "POST",
                             "/documents/search",
-                            {"text": probe_state["query"], "scenario": probe_state["scenario"]},
+                            probe_state["request"],
                         )
                         if after:
                             probe_state["after"] = after

@@ -48,9 +48,9 @@ def test_invalid_or_empty_uploads_have_readable_errors(filename, content):
         extract_text(filename, content)
 
 
-def test_uploaded_financial_document_cannot_be_exposed_to_resident(uploads):
+def test_uploaded_contractor_document_cannot_be_exposed_to_resident(uploads):
     with pytest.raises(ValueError, match="жильцов"):
-        uploads.add({"id": "manager", "house": "H1"}, "Бюджет", "budget.txt", b"Finance", "budget", True)
+        uploads.add({"id": "manager", "house": "H1"}, "Смета", "quote.txt", b"Quote", "quotes", True)
 
 
 def test_resident_tool_scope_only_includes_explicitly_shared_uploads(uploads, store):

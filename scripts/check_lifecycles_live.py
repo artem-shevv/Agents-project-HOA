@@ -1,4 +1,4 @@
-"""Eight real agent scenarios and persisted closure, in an isolated workspace."""
+"""Five real agent scenarios and persisted closure, in an isolated workspace."""
 
 import argparse
 import json
@@ -15,9 +15,7 @@ from hoa.scenarios import SCENARIOS
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument(
-        "--live-model", action="store_true", help="Explicitly allow eight paid agent requests"
-    )
+    parser.add_argument("--live-model", action="store_true", help="Explicitly allow five agent requests")
     if not parser.parse_args().live_model:
         parser.error("Use --live-model to explicitly enable paid isolated checks")
     cfg = Settings(workspace="verify-lifecycle-" + uuid.uuid4().hex[:10])
@@ -95,46 +93,10 @@ def main():
         for scenario, required in [
             ("consumption", {"analyze_consumption", "find_incidents"}),
             ("quotes", {"compare_contractor_quotes"}),
-            ("decisions", {"check_meeting_decisions", "read_document"}),
             ("documents", {"search_documents", "read_document"}),
         ]:
             _, observed = ask(scenario, SCENARIOS[scenario]["prompt"])
             assert required <= set(observed), (scenario, observed.keys())
-
-        run, observed = ask(
-            "tariffs",
-            "Проверь применимые тарифы общего имущества на следующий месяц инструментом. Подготовь короткое уведомление жильцам с источником и оговоркой, что объём известен не для всего дома. Сохрани черновик, ничего не публикуй сам.",
-        )
-        assert "check_tariffs" in observed
-        notice = draft_for(run, "notice")
-        request("POST", f"/drafts/{notice['id']}/decision", json={"approve": True})
-        assert any(
-            n["title"] == notice["payload"]["title"] for n in request("GET", "/notifications", "resident")
-        )
-        report["scenarios"]["tariffs"]["delivered_to_resident"] = True
-
-        run, observed = ask("budget", SCENARIOS["budget"]["prompt"])
-        assert "calculate_budget" in observed
-        budget = draft_for(run, "budget")
-        items = [r["id"] for r in budget["payload"]["validated_plan"]["selected"]]
-        request(
-            "POST",
-            f"/drafts/{budget['id']}/decision",
-            json={
-                "approve": False,
-                "selected_items": items,
-                "reason": "Повторно проверить состав",
-                "due_date": "2026-12-05",
-            },
-        )
-        assert any(
-            o["draft"] == budget["id"] and o["status"] == "needs_revision"
-            for o in request("GET", "/obligations")
-        )
-        request("POST", f"/drafts/{budget['id']}/reopen")
-        request("POST", f"/drafts/{budget['id']}/decision", json={"approve": True, "selected_items": items})
-        assert any(p["payload"]["action_kind"] == "budget" for p in request("GET", "/publications"))
-        report["scenarios"]["budget"]["rejection_reopen_publication"] = True
 
         run, _ = ask(
             "incidents",
@@ -198,9 +160,7 @@ def main():
             )
         report["pass"] = True
         output.write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8")
-        print(
-            "All eight scenarios and approval -> assignment -> completion -> notification: PASS", flush=True
-        )
+        print("All five scenarios and approval -> assignment -> completion -> notification: PASS", flush=True)
 
 
 if __name__ == "__main__":

@@ -62,31 +62,34 @@ def main():
             )
             print("Topic refusal: PASS", flush=True)
 
-        sessions = client.get("/sessions").json()
-        budget_session = next(
-            s["id"] for s in sessions if s["title"] in {"Проверка · Бюджет", "Проверка · budget"}
+        session_response = client.post("/sessions", json={"title": "Контекст осмотра подвала"})
+        session_response.raise_for_status()
+        lighting_session = session_response.json()["id"]
+        first, _ = ask(
+            "Проверь, почему свет в подвале подъезда 2 горит постоянно.", lighting_session, "documents"
         )
+        assert first["status"] == "done"
         run, events = ask(
-            "А если уменьшить лимит до 100000 рублей? Сохрани все обязательные статьи и резерв.",
-            budget_session,
-            scenario="budget",
+            "А что в акте сказано о неисправности? Назови её и источник.",
+            lighting_session,
+            scenario="documents",
         )
         results = [
             e["data"]["result"]
             for e in events
-            if e["type"] == "tool_result" and e["data"]["tool"] == "calculate_budget"
+            if e["type"] == "tool_result" and e["data"]["tool"] == "read_document"
         ]
-        assert run["status"] == "done" and any(r.get("shortfall_rub") == 25000 for r in results)
+        assert run["status"] == "done" and any(r.get("id") == "D-INSPECTION" for r in results)
         assert not any(e["type"] == "draft" for e in events)
         report.append(
             {
-                "check": "context_budget_infeasible",
+                "check": "context_document_followup",
                 "pass": True,
                 "answer": run["answer"],
-                "session": budget_session,
+                "session": lighting_session,
             }
         )
-        print("Context + insufficient budget: PASS", flush=True)
+        print("Context follow-up -> inspection source: PASS", flush=True)
 
         run, events = ask(
             "Составь график всех ремонтных работ, но установи крайний срок для всех работ: часовой слот 8. Подготовь черновик, только если график допустим."
@@ -121,7 +124,7 @@ def main():
         resident = {"Authorization": "Bearer " + token}
         for path in ["/overview", "/documents", "/records/quote", "/drafts"]:
             assert client.get(path, headers=resident).status_code == 403
-        manager_run = client.get(f"/sessions/{budget_session}/runs").json()[0]["id"]
+        manager_run = client.get(f"/sessions/{lighting_session}/runs").json()[0]["id"]
         assert client.get(f"/runs/{manager_run}/events", headers=resident).status_code == 404
         report.append({"check": "live_resident_access", "pass": True})
         print("Live role and SSE isolation: PASS", flush=True)

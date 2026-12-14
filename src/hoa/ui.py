@@ -15,9 +15,11 @@ import pandas as pd
 import streamlit as st
 
 from hoa.document_ui import render as document_workspace
+from hoa.document_ui import search_form, work_choices
 from hoa.presentation import DOC_NAMES, FIELDS, KINDS, STATUS, document_text, readable, value
 from hoa.scenario_graphs import execution_graph
 from hoa.scenario_ui import render as scenario_workspace
+from hoa.technical_ui import search_code
 from hoa.toolbox import render_tools
 
 API = os.getenv("API_URL", "http://localhost:8000")
@@ -204,10 +206,33 @@ def tool_result(event):
     elif tool == "read_document":
         st.text(document_text(result, NAMES))
     elif tool == "search_documents":
+        if details := result.get("search"):
+            st.caption(
+                ("По смыслу и параметрам" if details["mode"] == "vector_and_filters" else "Только параметры")
+                + (
+                    " · Работа: " + NAMES.get(details["work_id"], details["work_id"])
+                    if details["work_id"]
+                    else ""
+                )
+                + (
+                    f" · Дата от {details['date_from'] or '—'} до {details['date_to'] or '—'}"
+                    if details["date_from"] or details["date_to"]
+                    else ""
+                )
+            )
         if not result.get("results"):
             st.info(result.get("message", "Подходящие документы по запросу не найдены"))
         for hit in result.get("results", []):
             st.write(NAMES.get(hit["source_id"], hit["title"]))
+            facts = []
+            if hit.get("document_date"):
+                facts.append("Дата: " + value(hit["document_date"]))
+            if hit.get("work_ids"):
+                facts.append("Работы: " + ", ".join(NAMES.get(id, id) for id in hit["work_ids"]))
+            if hit.get("score") is not None:
+                facts.append(f"Сходство: {hit['score']:.3f}")
+            if facts:
+                st.caption(" · ".join(facts))
             st.text(readable(hit["text"], NAMES))
     elif tool == "get_house_context":
         st.write("Данные и документы дома загружены. Дата расчёта: " + result["as_of"])
@@ -355,7 +380,8 @@ if st.session_state.get("workspace_id") != workspace_id:
         if key.startswith(("run-picker-", "follow-run-", "history-")) or key in {
             "review_sessions",
             "session_id",
-            "semantic_hits",
+            "semantic_result",
+            "solver-preview",
             "document_probe",
             "document_upload_result",
             "pending_prompt",
@@ -437,17 +463,8 @@ elif page == "Обзор":
             st.caption(NAMES.get(incident["zone_id"], "Весь дом"))
             st.write(incident["evidence"])
     st.subheader("С чем поможет ассистент")
-    for title, text in [
-        (
-            "Проверить тарифы",
-            "Как изменятся расходы на общедомовую электроэнергию в следующем месяце? Проверь применимость актов.",
-        ),
-        ("Сравнить подрядчиков", "Сравни предложения на замену крана с техническим заданием."),
-        ("Подготовить бюджет", "Подготовь черновик бюджета общего имущества с лимитом 155000 рублей."),
-        ("Проверить решения собрания", "Какие решения собрания подтверждены актами?"),
-    ]:
-        if st.button(title):
-            ask(text)
+    if st.button("Сравнить подрядчиков"):
+        ask("Сравни предложения на замену крана с техническим заданием.")
 
 elif page == "Помощник":
     st.title("Помощник менеджера")
@@ -510,31 +527,20 @@ elif page == "Документы":
     st.title("Документы дома")
     if st.button("Добавить документ в поиск"):
         go("Добавить документы")
-    st.subheader("Найти по смыслу")
-    with st.form("semantic"):
-        phrase = st.text_input(
-            "Что вы хотите узнать?", placeholder="Например: почему в подвале постоянно горит свет"
-        )
-        submitted = st.form_submit_button("Найти документы", type="primary")
+    st.subheader("Найти по смыслу, работе или дате")
+    search_code()
+    submitted = search_form("semantic", work_choices(api), label="Найти документы")
     if submitted:
-        with st.spinner("Сопоставляю смысл запроса с содержимым документов…"):
-            result = api("POST", "/documents/search", {"text": phrase})
+        with st.spinner("Ищу в Qdrant…"):
+            result = api("POST", "/documents/search", submitted)
         if result:
-            st.session_state.semantic_hits = result["results"]
+            st.session_state.semantic_result = result
     docs = api("GET", "/documents") or []
-    if st.session_state.get("semantic_hits") is not None:
-        hits = st.session_state.semantic_hits
-        st.write(f"Найдено фрагментов: {len(hits)}. Откройте источник, чтобы прочитать документ целиком.")
-        seen = set()
-        for hit in hits:
-            if hit["source_id"] in seen:
-                continue
-            seen.add(hit["source_id"])
-            with st.container(border=True):
-                st.markdown("**" + NAMES.get(hit["source_id"], hit["title"]) + "**")
-                st.write(readable(hit["text"], NAMES))
+    if result := st.session_state.get("semantic_result"):
+        tool_result({"tool": "search_documents", "result": result})
+        seen = {hit["source_id"] for hit in result["results"]}
         if st.button("Показать все документы"):
-            st.session_state.pop("semantic_hits", None)
+            st.session_state.pop("semantic_result", None)
             st.rerun()
         docs = [d for d in docs if d["id"] in seen]
     st.divider()
@@ -961,8 +967,6 @@ elif page == "Согласование":
                                     if d["kind"] == "ticket"
                                     else f"Назначено работ: {result.get('assigned_count', 0)}. Бригады и время сохранены в календаре."
                                     if d["kind"] == "schedule"
-                                    else "Выбранные статьи сохранены в утверждённом плане."
-                                    if d["kind"] == "budget"
                                     else "Уведомление опубликовано в кабинетах жильцов."
                                 )
                                 if yes
@@ -986,7 +990,7 @@ elif page == "Планы":
     pending = [
         d
         for d in api("GET", "/drafts") or []
-        if d["kind"] in {"schedule", "budget"} and d["status"] in {"pending", "partial", "rejected"}
+        if d["kind"] == "schedule" and d["status"] in {"pending", "partial", "rejected"}
     ]
     with st.expander("Черновики и планы на доработке", expanded=bool(pending)):
         if not pending:
@@ -1003,7 +1007,7 @@ elif page == "Планы":
     st.subheader("Утверждённые планы и уведомления")
     publications = api("GET", "/publications") or []
     if not publications:
-        st.info("Утверждённые бюджет, график и уведомления появятся здесь после согласования.")
+        st.info("Утверждённые графики и уведомления появятся здесь после согласования.")
     for pub in publications:
         p = pub["payload"]
         with st.container(border=True):

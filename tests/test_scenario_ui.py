@@ -148,7 +148,7 @@ def test_ui_can_add_cleanup_crew_with_real_persisted_shift(ui_server):
     assert not ui_server.all("SELECT * FROM runs")
 
 
-def test_eight_workspaces_show_data_and_editable_agent_task(ui_server):
+def test_five_workspaces_show_data_and_editable_agent_task(ui_server):
     app = manager_app()
     assert app.radio(key="page").value == "Проверка агента"
     for scenario in SCENARIOS:
@@ -166,12 +166,17 @@ def test_eight_workspaces_show_data_and_editable_agent_task(ui_server):
     assert not ui_server.all("SELECT * FROM assignments")
 
 
-def test_ui_approves_selected_article_and_leaves_neighbour_untouched(ui_server):
+def test_ui_approves_only_selected_work_and_hides_legacy_budget(ui_server):
     store = ui_server
-    plan = Domain(store, "H1").budget(155000)
+    plan = Domain(store, "H1").schedule()
     draft = store.draft(
-        "H1", "manager", "ui-budget", "budget", {"title": "Бюджет", "body": "План", "validated_plan": plan}
+        "H1",
+        "manager",
+        "ui-schedule",
+        "schedule",
+        {"title": "График", "body": "План", "validated_plan": plan},
     )
+    budget = store.draft("H1", "manager", "ui-budget", "budget", {"title": "Архив бюджета", "body": "План"})
     neighbour = store.draft(
         "H1", "manager", "ui-neighbour", "notice", {"title": "Уведомление", "body": "Осмотр подвала"}
     )
@@ -179,13 +184,15 @@ def test_ui_approves_selected_article_and_leaves_neighbour_untouched(ui_server):
     app.radio(key="page").set_value("Согласование").run(timeout=25)
     assert not app.exception
     assert app.multiselect(key="items-" + draft["id"]).value == []
-    article = plan["selected"][0]["id"]
-    app.multiselect(key="items-" + draft["id"]).set_value([article])
+    assert not any(b.key == "approve-yes-" + budget["id"] for b in app.button)
+    first_job = min(plan["schedule"], key=lambda row: row["start"])["job"]
+    app.multiselect(key="items-" + draft["id"]).set_value([first_job])
     app.button(key="approve-yes-" + draft["id"]).click().run(timeout=25)
     assert not app.exception
     assert store.one("SELECT status FROM drafts WHERE id=?", (draft["id"],))["status"] == "partial"
     assert store.one("SELECT status FROM drafts WHERE id=?", (neighbour["id"],))["status"] == "pending"
     assert len(store.all("SELECT * FROM publications")) == 1
+    assert store.one("SELECT job_id FROM assignments")["job_id"] == first_job
 
 
 def test_existing_running_check_does_not_block_workspace_navigation(ui_server):
@@ -199,9 +206,9 @@ def test_existing_running_check_does_not_block_workspace_navigation(ui_server):
     app.toggle(key="history-consumption").set_value(True).run(timeout=25)
     app.button(key="open-past-consumption").click().run(timeout=25)
     assert any(b.label == "Показать ход выполнения" for b in app.button)
-    app.radio(key="evaluation_scenario").set_value("tariffs").run(timeout=25)
+    app.radio(key="evaluation_scenario").set_value("quotes").run(timeout=25)
     assert not app.exception
-    assert app.text_area(key="task-tariffs")
+    assert app.text_area(key="task-quotes")
 
 
 def test_old_completed_checks_do_not_appear_until_explicitly_opened(ui_server):

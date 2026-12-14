@@ -7,6 +7,7 @@ import io
 import json
 import time
 import zipfile
+from datetime import date
 from pathlib import Path
 
 from docx import Document
@@ -90,7 +91,17 @@ class Documents:
     def __init__(self, store, settings):
         self.store, self.settings = store, settings
 
-    def add(self, user, title, filename, content, scenario, resident_visible=False):
+    def add(
+        self,
+        user,
+        title,
+        filename,
+        content,
+        scenario,
+        resident_visible=False,
+        document_date=None,
+        work_id=None,
+    ):
         title = title.strip()
         if not 3 <= len(title) <= 160 or scenario not in SCENARIOS:
             raise ValueError("Укажите название от 3 до 160 символов и область применения")
@@ -100,6 +111,17 @@ class Documents:
         checksum = hashlib.sha256(content).hexdigest()
         with self.store.connection() as db:
             db.execute("BEGIN IMMEDIATE")
+            if document_date:
+                document_date = date.fromisoformat(document_date).isoformat()
+            if (
+                work_id
+                and not db.execute(
+                    """SELECT 1 FROM records WHERE house=? AND kind='job' AND id=?
+                UNION ALL SELECT 1 FROM work_orders WHERE house=? AND job_id=?""",
+                    (user["house"], work_id, user["house"], work_id),
+                ).fetchone()
+            ):
+                raise ValueError("Работа не найдена в этом доме")
             for row in db.execute("SELECT payload FROM documents WHERE house=?", (user["house"],)):
                 doc = json.loads(row["payload"])
                 if (
@@ -107,6 +129,8 @@ class Documents:
                     and doc["sha256"] == checksum
                     and doc.get("scenario") == scenario
                     and doc.get("visibility") == ("residents" if resident_visible else "management")
+                    and doc.get("document_date") == document_date
+                    and doc.get("work_id") == work_id
                 ):
                     return doc, True
             id = "UP-" + uid()
@@ -128,6 +152,8 @@ class Documents:
                 "index_status": "pending",
                 "uploaded_at": time.time(),
                 "record_ids": [],
+                "document_date": document_date,
+                "work_id": work_id,
             }
             try:
                 with path.open("xb") as out:

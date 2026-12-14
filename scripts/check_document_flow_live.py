@@ -88,6 +88,8 @@ def main():
                     "title": "акт осмотра мусорных баков",
                     "scenario": "incidents",
                     "resident_visible": "true",
+                    "document_date": "2026-11-29",
+                    "work_id": "J3",
                 },
                 files={"file": ("act.txt", content.encode(), "text/plain")},
             )
@@ -125,6 +127,33 @@ def main():
             )
             report["after_matches"] = len(after["results"])
             report["uploaded_source_found"] = True
+            filtered = client.post(
+                "/documents/search",
+                headers=manager,
+                json={
+                    "text": query,
+                    "scenario": "incidents",
+                    "work_id": "J3",
+                    "date_from": "2026-11-29",
+                    "date_to": "2026-11-29",
+                },
+            )
+            filtered.raise_for_status()
+            assert [r["source_id"] for r in filtered.json()["results"]] == [uploaded["id"]]
+            for params in [
+                {"work_id": "J2"},
+                {"work_id": "J3", "date_to": "2026-11-28"},
+                {"work_id": "J3", "date_from": "2026-11-30"},
+            ]:
+                result = client.post(
+                    "/documents/search", headers=manager, json={"scenario": "incidents", **params}
+                )
+                result.raise_for_status()
+                assert not result.json()["results"], params
+            result = client.post("/documents/search", headers=manager, json={"work_id": "J1"})
+            result.raise_for_status()
+            assert [r["source_id"] for r in result.json()["results"]] == ["D-JOBS"]
+            report["work_and_date_filters"] = "passed"
             print(
                 "Real FastEmbed/Qdrant: upload -> same index -> semantic retrieval -> original download: PASS",
                 flush=True,

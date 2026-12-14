@@ -5,6 +5,7 @@ import hmac
 import json
 import time
 from contextlib import asynccontextmanager
+from datetime import date
 from typing import Literal
 
 from fastapi import Depends, FastAPI, File, Form, Header, HTTPException, Request, UploadFile
@@ -61,8 +62,11 @@ class DemoLogin(BaseModel):
 
 
 class SearchQuery(BaseModel):
-    text: str = Field(min_length=2, max_length=400)
+    text: str = Field(default="", max_length=400)
     scenario: str | None = None
+    work_id: str | None = Field(default=None, max_length=100)
+    date_from: date | None = None
+    date_to: date | None = None
 
 
 class WorkDetails(BaseModel):
@@ -74,6 +78,12 @@ class WorkDetails(BaseModel):
 class WorkStatus(BaseModel):
     status: Literal["in_progress", "completed"]
     note: str = Field(default="", max_length=3000)
+
+
+class SchedulePreview(BaseModel):
+    deadline_slot: int = Field(default=0, ge=0, le=168)
+    job_ids: list[str] | None = Field(default=None, max_length=100)
+    example: bool = False
 
 
 class CrewInput(BaseModel):
@@ -102,8 +112,8 @@ def create_app(
     async def lifespan(app):
         if len(cfg.secret) < 32 or len(cfg.worker_secret) < 32:
             raise RuntimeError("Сначала выполните настройку локальных секретов")
-        store.init()
-        store.bootstrap_users()
+        await asyncio.to_thread(store.init)
+        await asyncio.to_thread(store.bootstrap_users)
         await asyncio.to_thread(import_dataset, store, cfg.dataset)
         await asyncio.to_thread(flow.reconcile)
         sessions = DatabaseSessionService(
@@ -200,7 +210,7 @@ def create_app(
         return {"token": signing.dumps({"sub": user["id"]}), "user": user}
 
     @app.post("/auth/login")
-    async def login(body: Login, request: Request):
+    def login(body: Login, request: Request):
         ip = request.client.host if request.client else "local"
         now = time.time()
         with store.connection() as db:
@@ -210,7 +220,7 @@ def create_app(
             count = attempt["count"] + 1 if attempt and attempt["until"] > now else 1
             db.execute("INSERT OR REPLACE INTO login_attempts VALUES(?,?,?)", (ip, count, now + 900))
         user = store.one("SELECT * FROM users WHERE id=?", (body.username,))
-        valid = await asyncio.to_thread(verify_password, body.password, user["password"]) if user else False
+        valid = bool(user and verify_password(body.password, user["password"]))
         if not valid:
             raise HTTPException(401, "Неверное имя пользователя или пароль")
         with store.connection() as db:
@@ -279,7 +289,8 @@ def create_app(
         last_event_id: str = Header(default=""),
         user=Depends(current),
     ):
-        own_run(id, user)
+        if not await store.async_db.one("SELECT id FROM runs WHERE id=? AND owner=?", (id, user["id"])):
+            raise HTTPException(404, "Запрос не найден")
         try:
             cursor = max(after, int(last_event_id or "0"))
         except ValueError:
@@ -289,13 +300,13 @@ def create_app(
             nonlocal cursor
             heartbeat = time.monotonic()
             while not await request.is_disconnected():
-                rows = await asyncio.to_thread(
-                    store.all, "SELECT * FROM events WHERE run=? AND id>? ORDER BY id LIMIT 100", (id, cursor)
+                rows = await store.async_db.all(
+                    "SELECT * FROM events WHERE run=? AND id>? ORDER BY id LIMIT 100", (id, cursor)
                 )
                 for row in rows:
                     cursor = row["id"]
                     yield f"id: {cursor}\nevent: {row['type']}\ndata: {row['data']}\n\n"
-                run = store.one("SELECT status,error,answer FROM runs WHERE id=?", (id,))
+                run = await store.async_db.one("SELECT status,error,answer FROM runs WHERE id=?", (id,))
                 if run["status"] in {"done", "failed", "refused"}:
                     # Also terminates a stream for a lease-expired run without a terminal event.
                     if not rows:
@@ -349,21 +360,18 @@ def create_app(
         return {
             **domain.overview(),
             "consumption": domain.consumption(),
-            "decisions": domain.decisions(),
             "pending_drafts": store.one(
-                "SELECT count(*) AS n FROM drafts WHERE house=? AND status IN ('pending','partial')",
+                "SELECT count(*) AS n FROM drafts WHERE house=? AND kind<>'budget' AND status IN ('pending','partial')",
                 (user["house"],),
             )["n"],
             "incidents": domain.incidents(),
             "system": state,
-            "obligations": flow.obligations(user["house"]),
+            "obligations": [r for r in flow.obligations(user["house"]) if r["kind"] != "budget"],
         }
 
     @app.get("/records/{kind}")
     def records(
-        kind: Literal[
-            "reading", "quote", "scope", "crew", "job", "budget", "regulation", "decision", "incident"
-        ],
+        kind: Literal["reading", "quote", "scope", "crew", "job", "incident"],
         user=Depends(manager),
     ):
         return store.records(user["house"], kind)
@@ -391,7 +399,7 @@ def create_app(
         return {k: v for k, v in names.items() if k in allowed}
 
     @app.post("/documents/search")
-    async def semantic_search(body: SearchQuery, user=Depends(manager)):
+    def semantic_search(body: SearchQuery, user=Depends(manager)):
         if not state["ready"]:
             raise HTTPException(503, "Поиск ещё подготавливается")
         allowed = None
@@ -404,7 +412,18 @@ def create_app(
             allowed = (
                 base + uploaded_sources(store, user["house"], body.scenario) if base is not None else None
             )
-        return await asyncio.to_thread(search.query, user["house"], body.text, 8, allowed)
+        try:
+            return search.query(
+                user["house"],
+                body.text,
+                8,
+                allowed,
+                body.work_id,
+                body.date_from.isoformat() if body.date_from else None,
+                body.date_to.isoformat() if body.date_to else None,
+            )
+        except ValueError as exc:
+            raise HTTPException(422, str(exc)) from None
 
     @app.get("/cases/{id}/trace")
     def case_trace(id: str, user=Depends(current)):
@@ -419,9 +438,9 @@ def create_app(
     async def index_upload(doc):
         try:
             await asyncio.to_thread(search.index_document, doc)
-            return document_store.set_index_status(doc, "ready")
         except Exception as exc:
-            return document_store.set_index_status(doc, "failed", type(exc).__name__)
+            return await asyncio.to_thread(document_store.set_index_status, doc, "failed", type(exc).__name__)
+        return await asyncio.to_thread(document_store.set_index_status, doc, "ready")
 
     @app.post("/documents/upload", status_code=201)
     async def upload_document(
@@ -429,6 +448,8 @@ def create_app(
         scenario: str = Form("incidents"),
         resident_visible: bool = Form(False),
         text: str = Form(""),
+        document_date: date | None = Form(None),
+        work_id: str | None = Form(None, max_length=100),
         file: UploadFile | None = File(None),
         user=Depends(manager),
     ):
@@ -444,7 +465,15 @@ def create_app(
             content, filename = text.encode("utf-8"), "document.txt"
         try:
             doc, duplicate = await asyncio.to_thread(
-                document_store.add, user, title, filename, content, scenario, resident_visible
+                document_store.add,
+                user,
+                title,
+                filename,
+                content,
+                scenario,
+                resident_visible,
+                document_date.isoformat() if document_date else None,
+                work_id or None,
             )
         except ValueError as exc:
             raise HTTPException(422, str(exc)) from None
@@ -462,7 +491,9 @@ def create_app(
 
     @app.post("/documents/{id}/index")
     async def retry_document_index(id: str, user=Depends(manager)):
-        row = store.one("SELECT payload FROM documents WHERE id=? AND house=?", (id, user["house"]))
+        row = await store.async_db.one(
+            "SELECT payload FROM documents WHERE id=? AND house=?", (id, user["house"])
+        )
         if not row:
             raise HTTPException(404, "Документ не найден")
         doc = json.loads(row["payload"])
@@ -502,12 +533,23 @@ def create_app(
     def calendar(user=Depends(manager)):
         return flow.calendar(user["house"])
 
+    @app.post("/planning/preview")
+    def planning_preview(body: SchedulePreview, user=Depends(manager)):
+        try:
+            return Domain(store, user["house"]).schedule(
+                body.deadline_slot, body.job_ids, example=body.example
+            )
+        except ValueError as exc:
+            raise HTTPException(422, str(exc)) from None
+
     @app.get("/obligations")
     def obligations(user=Depends(manager)):
-        return flow.obligations(user["house"])
+        return [r for r in flow.obligations(user["house"]) if r["kind"] != "budget"]
 
     @app.post("/drafts/{id}/reopen")
     def reopen(id: str, user=Depends(manager)):
+        if store.one("SELECT id FROM drafts WHERE id=? AND house=? AND kind='budget'", (id, user["house"])):
+            raise HTTPException(404, "Документ не найден")
         try:
             return flow.reopen(id, user["house"])
         except KeyError:
@@ -560,13 +602,18 @@ def create_app(
     def drafts(user=Depends(manager)):
         return [
             {**r, "payload": json.loads(r["payload"])}
-            for r in store.all("SELECT * FROM drafts WHERE house=? ORDER BY created DESC", (user["house"],))
+            for r in store.all(
+                "SELECT * FROM drafts WHERE house=? AND kind<>'budget' ORDER BY created DESC",
+                (user["house"],),
+            )
         ]
 
     @app.post("/drafts/{id}/decision")
     def confirm(id: str, body: Decision, user=Depends(manager)):
         draft = store.one("SELECT kind,payload FROM drafts WHERE id=? AND house=?", (id, user["house"]))
-        if draft and draft["kind"] in {"budget", "schedule"}:
+        if draft and draft["kind"] == "budget":
+            raise HTTPException(404, "Черновик не найден")
+        if draft and draft["kind"] == "schedule":
             plan = json.loads(draft["payload"]).get("validated_plan", {})
             if (plan.get("schedule") or plan.get("selected")) and body.selected_items is None:
                 raise HTTPException(
@@ -595,7 +642,7 @@ def create_app(
             for r in store.all("SELECT * FROM publications WHERE house=?", (user["house"],))
         ]
         return (
-            rows
+            [r for r in rows if r["payload"].get("action_kind") != "budget"]
             if user["role"] == "manager"
             else [r for r in rows if r["payload"].get("action_kind") == "notice"]
         )

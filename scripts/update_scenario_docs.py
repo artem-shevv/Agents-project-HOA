@@ -12,11 +12,8 @@ FILES = [
     "03-read-document.md",
     "04-consumption.md",
     "05-incidents.md",
-    "06-tariffs.md",
     "07-quotes.md",
     "08-schedule.md",
-    "09-budget.md",
-    "10-decisions.md",
     "11-draft-approval.md",
 ]
 
@@ -115,7 +112,7 @@ def main():
         ]
     )
     (folder / "TOOLS.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
-    print("Updated eight scenario diagrams and eleven tool cards.")
+    print(f"Updated {len(SCENARIOS)} scenario diagrams and {len(TOOL_INFO)} tool cards.")
 
 
 if __name__ == "__main__":

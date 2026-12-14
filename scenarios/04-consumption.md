@@ -1,6 +1,6 @@
 # Анализ потребления: `analyze_consumption`
 
-Сравнивает показания, отмечает рост и неполные данные. [Код функции](https://github.com/artem-shevv/Agents-project-HOA/blob/main/src/hoa/agent.py#L137).
+Сравнивает показания, отмечает рост и неполные данные. [Код функции](https://github.com/artem-shevv/Agents-project-HOA/blob/main/src/hoa/agent.py#L159).
 
 Вопрос → агент выбирает функцию → результат → ответ либо следующий инструмент.
 

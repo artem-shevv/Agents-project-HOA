@@ -6,7 +6,7 @@ def test_each_tool_has_an_individual_scenario_and_graph():
     from hoa.config import ROOT
 
     docs = list((ROOT / "scenarios").glob("[0-9][0-9]-*.md"))
-    assert len(docs) == 11
+    assert len(docs) == 8
     assert all("```mermaid" in p.read_text(encoding="utf-8") for p in docs)
 
 
@@ -19,6 +19,15 @@ def test_server_tool_scope_is_limited_to_the_chosen_workspace(store):
             {"id": "manager", "house": "H1"},
         )
         assert {f.__name__ for f in tools.exposed()} == COMMON | set(spec["tools"])
+    general = Tools(
+        store, None, {"id": "general", "mode": "chat", "scenario": "all"}, {"id": "manager", "house": "H1"}
+    )
+    assert {f.__name__ for f in general.exposed()} == COMMON | {
+        "analyze_consumption",
+        "find_incidents",
+        "compare_contractor_quotes",
+        "plan_maintenance",
+    }
 
 
 def test_database_upgrade_preserves_existing_runs_and_records_scenario(store):
