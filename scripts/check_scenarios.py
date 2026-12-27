@@ -7,7 +7,7 @@ import uuid
 
 import httpx
 
-from hoa.config import MODEL, PROVIDER, ROOT
+from hoa.config import ROOT, provider_config
 from hoa.scenarios import SCENARIOS
 
 REQUIRED = {
@@ -20,6 +20,7 @@ REQUIRED = {
 
 
 def main():
+    route = provider_config()
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--scenario", choices=["all", *SCENARIOS], default="all")
     args = parser.parse_args()
@@ -69,9 +70,7 @@ def main():
                     passed = passed and "prepare_action" in used
             usage = [e["data"] for e in events if e["type"] == "usage"]
             route_ok = bool(usage) and all(
-                u["model"] == MODEL
-                and u["requested_provider"] == PROVIDER
-                and u["actual_provider"] in {None, PROVIDER}
+                (u["requested_provider"], u["model"]) in {(r.provider, r.model) for r in route.routes}
                 and u["allow_fallbacks"] is False
                 for u in usage
             )

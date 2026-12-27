@@ -279,6 +279,45 @@ def test_old_completed_checks_do_not_appear_until_explicitly_opened(ui_server):
     assert sum("mermaid\n" in m.value for m in app.markdown) == 1
 
 
+def test_document_search_shows_only_ranked_matches_until_reset(ui_server, monkeypatch):
+    matched = [
+        {"source_id": "D-OUTAGE", "text": "Фрагмент об отключении воды"},
+        {"source_id": "D-INSPECTION", "text": "Фрагмент об осмотре подвала"},
+    ]
+
+    def query(self, house, text, *args):
+        assert house == "H1"
+        return {"results": [] if text == "другой запрос" else matched, "message": "Совпадений нет"}
+
+    monkeypatch.setattr(NoModelSearch, "query", query, raising=False)
+    app = manager_app()
+    open_section(app, "Документы", "Поиск")
+    filter_input = next(t for t in app.text_input if t.label == "Фильтр по названию")
+    filter_input.set_value("название вне результатов").run(timeout=25)
+
+    def submit(text):
+        next(t for t in app.text_input if t.label == "Что найти?").set_value(text)
+        next(b for b in app.button if b.label == "Найти документы").click().run(timeout=25)
+        assert not app.exception
+
+    submit("осмотр и отключение")
+    assert [item.label for item in app.expander if item.label != "Фильтры по работе и дате"] == [
+        "Уведомление об отключении холодной воды",
+        "Акт осмотра освещения подвала",
+    ]
+    assert any("Найдено документов: 2" in text.value for text in app.markdown)
+    assert any(text.value == matched[0]["text"] for text in app.text)
+    assert not any(t.label == "Фильтр по названию" for t in app.text_input)
+
+    submit("другой запрос")
+    assert len(app.expander) == 1
+    assert any("Найдено документов: 0" in text.value for text in app.markdown)
+    assert any(info.value == "Совпадений нет" for info in app.info)
+    next(b for b in app.button if b.label == "Сбросить поиск").click().run(timeout=25)
+    assert not app.exception
+    assert len(app.expander) > 3
+
+
 def test_document_module_accepts_pasted_text_without_starting_an_agent(ui_server):
     app = manager_app()
     open_section(app, "Документы", "Добавление")

@@ -11,22 +11,15 @@ from google.adk.models.base_llm import BaseLlm
 from google.adk.models.llm_request import LlmRequest
 from google.adk.models.llm_response import LlmResponse
 from google.genai import types
-from openai import APIConnectionError, AsyncOpenAI, DefaultAsyncHttpxClient
+from openai import APIConnectionError, APIStatusError, AsyncOpenAI, DefaultAsyncHttpxClient
 from pydantic import PrivateAttr
 
-from hoa.config import BASE_URL, MODEL, PROVIDER, provider_config
+from hoa.config import BASE_URL, ModelConfig, provider_config
 
 
-def validate_route(body: dict):
-    routing = body.get("provider", {})
-    if (
-        body.get("model") != MODEL
-        or routing.get("only") != [PROVIDER]
-        or routing.get("order") != [PROVIDER]
-        or routing.get("allow_fallbacks") is not False
-        or body.get("models")
-    ):
-        raise ValueError("Запрещённый маршрут модели")
+def validate_route(body: dict, model: str, provider_options: dict):
+    if body.get("model") != model or body.get("provider") != provider_options or body.get("models"):
+        raise ValueError("Запрос не соответствует настроенному маршруту модели")
 
 
 def schema_json(schema):
@@ -43,21 +36,24 @@ def schema_json(schema):
 
 
 class PolzaLlm(BaseLlm):
-    model: str = MODEL
     _client: AsyncOpenAI = PrivateAttr()
-    _extra: dict = PrivateAttr()
+    _routes: tuple[ModelConfig, ...] = PrivateAttr()
+    _route_index: int = PrivateAttr(default=0)
     _observer: Callable[[str, dict], Awaitable[None]] = PrivateAttr()
     _calls: int = PrivateAttr(default=0)
 
     def __init__(self, observer, **kwargs):
-        super().__init__(**kwargs)
-        key, self._extra = provider_config()
+        config: ModelConfig = provider_config()
+        super().__init__(model=config.model, **kwargs)
+        self._routes = config.routes
         self._observer = observer
+        completion_url = httpx.URL(BASE_URL + "/chat/completions")
 
         async def request_hook(request):
-            if str(request.url) != BASE_URL + "/chat/completions":
-                raise ValueError("Запрос за пределы Polza остановлен")
-            validate_route(json.loads(request.content))
+            if request.url != completion_url:
+                raise ValueError("Запрос за пределы настроенного API остановлен")
+            route = self._routes[self._route_index]
+            validate_route(json.loads(request.content), route.model, route.extra_body["provider"])
 
         async def response_hook(response):
             await response.aread()
@@ -65,14 +61,13 @@ class PolzaLlm(BaseLlm):
                 body = response.json()
             except ValueError:
                 body = {}
-            if body.get("provider") not in {None, PROVIDER}:
-                raise ValueError("Polza вернул другого провайдера")
             if response.is_success:
+                route = self._routes[self._route_index]
                 await self._observer(
                     "usage",
                     {
-                        "model": MODEL,
-                        "requested_provider": PROVIDER,
+                        "model": route.model,
+                        "requested_provider": route.provider,
                         "actual_provider": body.get("provider"),
                         "usage": body.get("usage"),
                         "request_id": body.get("id"),
@@ -81,7 +76,7 @@ class PolzaLlm(BaseLlm):
                 )
 
         self._client = AsyncOpenAI(
-            api_key=key,
+            api_key=config.api_key,
             base_url=BASE_URL,
             max_retries=0,
             timeout=httpx.Timeout(75, connect=15, write=20, pool=15),
@@ -93,35 +88,45 @@ class PolzaLlm(BaseLlm):
     async def close(self):
         await self._client.close()
 
-    async def complete(self, messages, tools=None, *, max_tokens=2300):
-        self._calls += 1
-        if self._calls > 9:
-            raise ValueError("Исчерпан лимит вызовов модели")
-        await self._observer("model", {"message": "Модель выбирает следующий шаг", "call": self._calls})
-        options = {
-            "model": MODEL,
-            "messages": messages,
-            "max_tokens": max_tokens,
-            "temperature": 0.15,
-            "extra_body": self._extra,
-        }
-        if tools:
-            options.update(tools=tools, tool_choice="auto")
+    async def _send(self, **options):
         try:
-            result = await self._client.chat.completions.create(**options)
+            return await self._client.chat.completions.create(**options)
         except APIConnectionError as exc:
             # Only a failed DNS/TCP/TLS connection is safe to repeat: no HTTP body
-            # was sent. Never retry a read/write failure or an upstream HTTP error.
+            # was sent. Never retry a read/write failure on the same connection.
             if not isinstance(exc.__cause__, (httpx.ConnectTimeout, httpx.ConnectError)):
                 raise
             await self._observer(
                 "status",
                 {
-                    "message": "Соединение с Polza не установлено. Повторяю подключение один раз; запрос ещё не был отправлен."
+                    "message": "Соединение с API модели не установлено. Повторяю подключение один раз; запрос ещё не был отправлен."
                 },
             )
             await asyncio.sleep(0.5)
-            result = await self._client.chat.completions.create(**options)
+            return await self._client.chat.completions.create(**options)
+
+    async def complete(self, messages, tools=None, *, max_tokens=2300):
+        self._calls += 1
+        if self._calls > 9:
+            raise ValueError("Исчерпан лимит вызовов модели")
+        await self._observer("model", {"message": "Модель выбирает следующий шаг", "call": self._calls})
+        options = {"messages": messages, "max_tokens": max_tokens}
+        if tools:
+            options.update(tools=tools, tool_choice="auto")
+        while True:
+            route = self._routes[self._route_index]
+            try:
+                result = await self._send(model=route.model, extra_body=route.extra_body, **options)
+                break
+            except APIStatusError as exc:
+                if exc.status_code != 503 or self._route_index + 1 == len(self._routes):
+                    raise
+                self._route_index += 1
+                next_route = self._routes[self._route_index]
+                await self._observer("status", {
+                    "message": f"{route.provider} / {route.model}: HTTP 503. "
+                    f"Пробую {next_route.provider} / {next_route.model} из настроек.",
+                })
         if not result.choices or result.usage is None:
             raise ValueError("Модель не вернула ответ или usage")
         choice = result.choices[0]

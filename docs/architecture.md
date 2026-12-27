@@ -24,9 +24,9 @@ SQLite сессий ADK и операционная SQLite разделены, �
 
 `Tools.exposed()` возвращает разрешённые методы. Они регистрируются в `LlmAgent` как `FunctionTool`; ADK формирует схему по сигнатуре, аннотациям и описанию. Модель не получает Python-код и служебные зависимости. См. [Function tools в ADK](https://github.com/google/adk-docs/blob/main/docs/tools-custom/function-tools.md).
 
-[PolzaLlm](../src/hoa/model.py) преобразует описание ADK в Chat Completions `tools`. DeepSeek выбирает имя функции и JSON-аргументы, например `search_documents({"query":"мусор на площадке"})`. Адаптер возвращает этот вызов ADK; именно ADK запускает соответствующий зарегистрированный Python-метод. Модель не выполняет код сама и не получает произвольный SQL или доступ к файловой системе.
+[PolzaLlm](../src/hoa/model.py) преобразует описание ADK в Chat Completions `tools`. Настроенная модель выбирает имя функции и JSON-аргументы, например `search_documents({"query":"мусор на площадке"})`. Адаптер возвращает этот вызов ADK; именно ADK запускает соответствующий зарегистрированный Python-метод. Модель не выполняет код сама и не получает произвольный SQL или доступ к файловой системе.
 
-Штатные `before_tool_callback` и `after_tool_callback` ADK пишут начало и результат вызова в журнал SSE. `Tools.call()` оставляет у приложения предметную операцию, кеш одинакового чтения и проверку источников. ADK управляет циклом и возвращает `dict` модели для выбора следующего шага. [PolzaLlm](../src/hoa/model.py) нужен только как мост к закреплённому HTTP-маршруту DeepSeek; он не запускает функции.
+Штатные `before_tool_callback` и `after_tool_callback` ADK пишут начало и результат вызова в журнал SSE. `Tools.call()` оставляет у приложения предметную операцию, кеш одинакового чтения и проверку источников. ADK управляет циклом и возвращает `dict` модели для выбора следующего шага. [PolzaLlm](../src/hoa/model.py) нужен только как мост к настроенному HTTP API модели; он не запускает функции.
 
 | Класс | Ответственность | Пример пути вызова |
 |---|---|---|
@@ -43,7 +43,7 @@ SQLite сессий ADK и операционная SQLite разделены, �
 sequenceDiagram
     participant U as Пользователь
     participant A as ADK Runner
-    participant M as DeepSeek через PolzaLlm
+    participant M as API модели через PolzaLlm
     participant T as Tools
     participant D as Search / Domain / Store
     U->>A: Вопрос, роль, область

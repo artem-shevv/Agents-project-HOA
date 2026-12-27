@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 import threading
 import uuid
 from collections import defaultdict
@@ -17,6 +18,20 @@ from hoa.store import Store
 
 EMBEDDING_VERSION = 3
 MIN_SCORE = 0.45
+LIGHTING_TERMS = {
+    "свет": "освещение",
+    "света": "освещения",
+    "свету": "освещению",
+    "светом": "освещением",
+    "свете": "освещении",
+}
+LIGHTING_WORD = re.compile(r"\b(?:свет|света|свету|светом|свете)\b", re.IGNORECASE)
+
+
+def query_variants(phrase: str) -> list[str]:
+    """Keep the original question and add a variant using the catalog's terminology."""
+    alternative = LIGHTING_WORD.sub(lambda match: LIGHTING_TERMS[match.group().casefold()], phrase)
+    return [phrase] if alternative == phrase else [phrase, alternative]
 
 
 def embedding_text(doc: dict, part: str) -> str:
@@ -159,14 +174,19 @@ class Search:
         if not phrase:
             points, _ = self.client.scroll(self.collection, scroll_filter=filter_, limit=limit)
             return points
-        vector = next(self.encoder.query_embed(phrase)).tolist()
-        return self.client.query_points(
-            self.collection,
-            query=vector,
-            limit=limit,
-            query_filter=filter_,
-            score_threshold=MIN_SCORE,
-        ).points
+        best = {}
+        for vector in self.encoder.query_embed(query_variants(phrase)):
+            points = self.client.query_points(
+                self.collection,
+                query=vector.tolist(),
+                limit=limit,
+                query_filter=filter_,
+                score_threshold=MIN_SCORE,
+            ).points
+            for point in points:
+                if point.id not in best or point.score > best[point.id].score:
+                    best[point.id] = point
+        return sorted(best.values(), key=lambda point: point.score, reverse=True)[:limit]
 
     def query(
         self,

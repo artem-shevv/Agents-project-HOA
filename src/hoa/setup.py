@@ -32,7 +32,7 @@ def main():
         "BASE_URL=https://polza.ai/api/v1",
         f"API_KEY={key}",
         "MODEL=deepseek/deepseek-v4-flash",
-        "PROVIDER=streamlake/fp8",
+        "PROVIDER=",
         "REASONING_EFFORT=none",
         f"MANAGER_PASSWORD={manager}",
         f"RESIDENT_PASSWORD={resident}",

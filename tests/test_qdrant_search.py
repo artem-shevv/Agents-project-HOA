@@ -67,6 +67,26 @@ def test_qdrant_combines_similarity_exact_work_and_inclusive_dates(indexed):
     ]
 
 
+def test_lighting_term_variant_rescues_a_low_score_with_the_same_filters(indexed, monkeypatch):
+    attempted = []
+
+    def query_embed(phrases):
+        for phrase in phrases:
+            attempted.append(phrase)
+            # Indexed vectors are all ones. The original question falls below the threshold.
+            yield np.full(384, 1 if phrase.startswith("освещение") else -1, dtype=np.float32)
+
+    monkeypatch.setattr(indexed.encoder, "query_embed", query_embed)
+    phrase = "свет горит в подвале"
+    source = ["D-INSPECTION"]
+    hits = indexed.query("H1", phrase, allowed_sources=source, date_to="2026-11-11")["results"]
+    assert attempted == [phrase, "освещение горит в подвале"]
+    assert [hit["source_id"] for hit in hits] == source
+    assert hits[0]["score"] == 1
+    assert not indexed.query("H1", phrase, allowed_sources=source, date_from="2026-11-12")["results"]
+    assert not indexed.query("H2", phrase, allowed_sources=source)["results"]
+
+
 def test_qdrant_searches_by_work_or_date_without_a_phrase(indexed):
     hits = indexed.query("H1", "", work_id="J1")["results"]
     assert [hit["source_id"] for hit in hits] == ["D-JOBS"]
@@ -86,7 +106,9 @@ def test_qdrant_rejects_invalid_date_ranges(indexed, start, end):
 
 async def test_adk_search_tool_passes_work_and_dates_to_qdrant(indexed, store, monkeypatch):
     """Exercise the actual Runner, tool schema, callback and retrieval path without Polza."""
-    monkeypatch.setattr("hoa.model.provider_config", lambda: ("test-key", {}))
+    from hoa.config import ModelConfig
+
+    monkeypatch.setattr("hoa.model.provider_config", lambda: ModelConfig(api_key="test-key", provider="test-route"))
     args = {"query": "ремонт таймера", "work_id": "J3", "date_from": "2026-11-12", "date_to": "2026-11-12"}
 
     async def completion(self, messages, tools=None, *, max_tokens):

@@ -131,7 +131,7 @@ flowchart LR
   API --> Queue[Встроенная асинхронная очередь]
   Queue --> Agent
   API --> Agent[Google ADK: агент + инструменты]
-  Agent -->|Только DeepSeek V4 Flash| Polza[Polza / streamlake/fp8]
+  Agent -->|Chat Completions| Model[Polza / выбранная модель]
   Agent --> Domain[Расчёты / CP-SAT / проверка актов]
   Domain --> SQLite[(SQLite: факты, задания, черновики)]
   Agent --> ADKDB[(SQLite: контекст ADK)]
@@ -149,9 +149,9 @@ flowchart LR
 
 ## Модель и поиск
 
-Используется только `deepseek/deepseek-v4-flash` через `https://polza.ai/api/v1`, `provider.only/order=[streamlake/fp8]`, `allow_fallbacks=false`. Маршрут повторно проверяется на сериализованном HTTP-запросе. Другой endpoint, модель или провайдер останавливают выполнение; общие повторы SDK отключены, разрешён только один повтор подключения до отправки запроса. Если Polza возвращает имя фактического провайдера, оно проверяется. Если поле отсутствует, журнал честно хранит `actual_provider=null`.
+Укажите ключ, модель и провайдера Polza в локальном `.env`. Поддерживаются прежние `API_KEY`, `BASE_URL`, `MODEL`, `PROVIDER` и имена Компаса `MODEL_API_KEY`, `MODEL_API_BASE`, `MODEL_NAME`, `MODEL_PROVIDER`. Непустые новые значения ключа, URL и модели имеют приоритет; заданный пустой `MODEL_PROVIDER=` отключает вызовы. Для агента нужна модель с поддержкой Chat Completions и вызова инструментов. Без явно заданного провайдера запрос к модели не отправляется. Запрос всегда передаёт ровно одного провайдера в `provider.only/order` и `allow_fallbacks=false`. При HTTP 503 приложение может перейти к следующей явно заданной паре из `MODEL_FALLBACKS` в формате `провайдер|модель,провайдер|модель`. Другие пары и автовыбор Polza не используются. После изменения настроек выполните `docker compose up -d --force-recreate api`.
 
-Подключение соответствует [документации Polza](https://polza.ai/docs/glavnoe/quickstart). [Адаптер ADK](src/hoa/model.py) преобразует function calls и usage в формат Google ADK; Gemini и другие генеративные модели не используются.
+[Адаптер ADK](src/hoa/model.py) преобразует вызовы инструментов и статистику токенов в формат Google ADK. Журнал сохраняет отдельно ID провайдера из запроса и имя, сообщённое Polza в ответе. Отображаемое имя может не совпадать с ID маршрута и не блокирует обработку успешного ответа. Если имя не пришло, поле остаётся пустым. SDK повторяет только одно неудачное подключение до отправки запроса.
 
 Для поиска локально работает FastEmbed с `sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2` (384 измерения, CPU). Это энкодер текста, не дополнительная разговорная модель. [Список поддерживаемых моделей FastEmbed](https://qdrant.github.io/fastembed/examples/Supported_Models/). Векторы и принадлежность дому хранятся в Qdrant; права и действительность источника повторно проверяются по SQLite.
 

@@ -527,24 +527,43 @@ elif page == "Документы":
     if submitted:
         with st.spinner("Ищу документы…"):
             result = api("POST", "/documents/search", submitted)
-        if result:
-            st.session_state.semantic_result = result
-    docs = api("GET", "/documents") or []
-    if result := st.session_state.get("semantic_result"):
-        st.write(f"Найдено документов: {len(result['results'])}")
-        seen = {hit["source_id"] for hit in result["results"]}
-        if st.button("Показать все документы"):
+        st.session_state.semantic_result = result
+        if result is None:
+            st.stop()
+    docs = api("GET", "/documents")
+    if docs is None:
+        st.stop()
+    result = st.session_state.get("semantic_result")
+    matches = {}
+    phrase = ""
+    if result is not None:
+        by_id = {doc["id"]: doc for doc in docs}
+        matches = {hit["source_id"]: hit for hit in result["results"] if hit["source_id"] in by_id}
+        docs = [by_id[id] for id in matches]
+        st.subheader("Результаты поиска")
+        st.write(f"Найдено документов: {len(docs)}")
+        if st.button("Сбросить поиск"):
             st.session_state.pop("semantic_result", None)
             st.rerun()
-        docs = [d for d in docs if d["id"] in seen]
-    st.subheader("Перечень")
-    phrase = st.text_input("Фильтр по названию", placeholder="Например: тариф, смета, протокол")
+        if not docs:
+            st.info(
+                "Найденные документы больше недоступны"
+                if result["results"]
+                else result.get("message", "Подходящие документы не найдены")
+            )
+    else:
+        st.subheader("Перечень документов")
+        phrase = st.text_input("Фильтр по названию", placeholder="Например: тариф, смета, протокол")
     for doc in docs:
         title = NAMES.get(doc["id"], doc["title"])
         if phrase and phrase.casefold() not in title.casefold():
             continue
         with st.expander(title):
             st.caption("Статус: " + STATUS.get(doc["status"], doc["status"]))
+            if (hit := matches.get(doc["id"])) and hit.get("text"):
+                st.caption("Найденный фрагмент")
+                st.text(document_text(hit, NAMES))
+                st.caption("Полный текст документа")
             st.text(document_text(doc, NAMES))
             st.download_button(
                 "Скачать документ",

@@ -9,7 +9,7 @@ import pandas as pd
 import streamlit as st
 
 from hoa.scheduling import solve_schedule
-from hoa.search import Search, chunks, document_payload, embedding_text, qdrant_filter
+from hoa.search import Search, chunks, document_payload, embedding_text, qdrant_filter, query_variants
 from hoa.toolbox import source_info
 
 
@@ -17,13 +17,14 @@ def search_code():
     st.subheader("Как работает поиск в Qdrant")
     st.write(
         "FastEmbed превращает заголовок и фрагмент текста в вектор. Qdrant ищет близкие векторы "
-        "с учётом дома, доступных документов, выбранной работы и дат. Без фразы поиск идёт только по фильтрам."
+        "с учётом дома, доступных документов, выбранной работы и дат. Для «свет» проверяется и вариант "
+        "с термином «освещение». Без фразы поиск идёт только по фильтрам."
     )
     snippets = [
         ("Текст, который преобразуем в вектор", (chunks, embedding_text)),
         ("Поля точки и запись в Qdrant", (document_payload, Search._upsert)),
         ("Точные фильтры", (qdrant_filter,)),
-        ("Поиск через клиент Qdrant", (Search.retrieve,)),
+        ("Варианты фразы и поиск через клиент Qdrant", (query_variants, Search.retrieve)),
     ]
     code = "\n\n".join(
         f"# {label}\n" + "\n\n".join(dedent(inspect.getsource(fn)).rstrip() for fn in functions)

@@ -9,7 +9,7 @@ from fastapi.testclient import TestClient
 from qdrant_client import models
 
 from hoa.api import create_app
-from hoa.config import MODEL, PROVIDER, Settings
+from hoa.config import Settings, provider_config
 
 
 def main():
@@ -49,9 +49,11 @@ def main():
                 time.sleep(0.5)
             assert run["status"] == "done", run.get("error")
             events = client.get(f"/runs/{id}/trace", headers=resident).json()
+            route = provider_config()
             usage = [e["data"] for e in events if e["type"] == "usage"]
             assert usage and all(
-                u["model"] == MODEL and u["requested_provider"] == PROVIDER and u["allow_fallbacks"] is False
+                (u["requested_provider"], u["model"]) in {(r.provider, r.model) for r in route.routes}
+                and u["allow_fallbacks"] is False
                 for u in usage
             )
             return run, events

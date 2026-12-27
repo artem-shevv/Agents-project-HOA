@@ -30,14 +30,12 @@ def test_obvious_irrelevant_requests_blocked_without_model(text):
         ("provider", {"only": ["other"], "allow_fallbacks": False}),
     ],
 )
-def test_route_does_not_allow_other_models_or_providers(field, value):
-    body = {
-        "model": "deepseek/deepseek-v4-flash",
-        "provider": {"only": ["streamlake/fp8"], "order": ["streamlake/fp8"], "allow_fallbacks": False},
-    }
-    validate_route(body)
+def test_serialized_route_matches_operator_configuration(field, value):
+    provider = {"only": ["chosen/provider"], "order": ["chosen/provider"], "allow_fallbacks": False}
+    body = {"model": "chosen/model", "provider": provider}
+    validate_route(body, "chosen/model", provider)
     with pytest.raises(ValueError):
-        validate_route({**body, field: value})
+        validate_route({**body, field: value}, "chosen/model", provider)
 
 
 async def test_no_evidence_no_draft_and_no_infeasible_plan(store):

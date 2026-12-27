@@ -9,7 +9,7 @@ from datetime import datetime, timedelta
 from fastapi.testclient import TestClient
 
 from hoa.api import create_app
-from hoa.config import MODEL, PROVIDER, Settings
+from hoa.config import Settings, provider_config
 from hoa.scenarios import SCENARIOS
 
 
@@ -69,9 +69,11 @@ def main():
                 time.sleep(0.5)
             assert run["status"] == "done", (scenario, run.get("error"), run.get("answer"))
             trace = request("GET", f"/runs/{run['id']}/trace", role)
+            route = provider_config()
             usage = [e["data"] for e in trace if e["type"] == "usage"]
             assert usage and all(
-                u["model"] == MODEL and u["requested_provider"] == PROVIDER and u["allow_fallbacks"] is False
+                (u["requested_provider"], u["model"]) in {(r.provider, r.model) for r in route.routes}
+                and u["allow_fallbacks"] is False
                 for u in usage
             )
             result = {e["data"]["tool"]: e["data"]["result"] for e in trace if e["type"] == "tool_result"}
